@@ -8,7 +8,7 @@
 - Last known green commit: `f130e51` (typecheck clean; admin sync button committed)
 - Highest priority unfinished feature: `cash-register-report`
 - Current blocker: none.
-- Last known green commit: `ea2c35b` (typecheck clean; rate-limit and import-window fixes committed).
+- Last known green commit: `8a65bac` (typecheck clean; sync speed and origin fixes committed).
 
 ## Session record
 
@@ -34,6 +34,14 @@
   - Salonappy can still throttle under unusual load; the retry/backoff makes the button retry instead of failing immediately.
   - A dashboard tab opened before deployment must be reloaded.
 - Next best action: commit state, push, verify Vercel.
+
+### 2026-11-30 — Live sync failure diagnosis
+- Owner reported the button shows "Senkron tamamlanamadı. Lütfen tekrar deneyin." on the phone.
+- Direct backend sync ran successfully: first 90s run imported 92 sessions / 30 package rows / 6 customers; next run 64s with 0 new rows; after optimisation 21s.
+- Root causes addressed: 24 package-list pages were fetched sequentially (~14s), and the business JSON was rewritten even when nothing changed. Pages are now fetched 4 at a time and unchanged writes are skipped.
+- Origin check was using localhost from env files; replaced with an allowlist based on the request host plus aloyz.co and www.aloyz.co.
+- State: `salonappy-sync-rate-limit-hardening` evidence points to `8a65bac`.
+- Next: push/deploy, then owner should reload the page and retry once.
 
 ### 2026-11-25 — Admin-only Salonappy sync button
 - Goal: let the administrator trigger the exact manual sync from the dashboard without asking the agent; no cron.

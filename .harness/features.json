@@ -23,16 +23,16 @@
         "Payment history is fetched only for new groups and groups whose source paid amount increased.",
         "Full package list is read for comparison only; only sales on or after the last imported date are imported, so no window is missed and old sales are not duplicated.",
         "Requests are paced (concurrency 2 + 350ms) and 429/non-JSON responses retry with exponential backoff.",
-        "A real sync completed in 39 seconds with 0 new package groups and no rate-limit warning.",
+        "A real sync completed in 21 seconds after parallelising list pages and skipping unchanged business writes; earlier timing was 51-64 seconds and caused a generic timeout-style error on the live button.",
         "The accidental 9,328 duplicate package rows were removed; package sales are back to 3,695 with 0 bad group IDs and 0 duplicate IDs."
       ],
       "evidence": {
         "date": "2026-11-26",
-        "commit": "ea2c35b",
+        "commit": "8a65bac",
         "commands": [
           "pnpm exec tsc --noEmit",
           "pnpm exec eslint lib/salonappy-api.ts lib/salonappy-sync.ts app/api/admin/salonappy-sync/route.ts",
-          "direct runSalonappySync(): 39s, 3 new appointment lines, 0 new package rows, total 3,695",
+          "direct runSalonappySync(): 21s, 0 new rows, total 3,725; earlier 64s run imported 92 sessions / 30 package rows successfully",
           "read-only DB audit: 3,695 sales, 2,824 groups, 0 bad group IDs, 0 duplicate IDs"
         ],
         "result": "Rate-limit fix and import-window fix verified. Two background test runs with the earlier buggy build created duplicate package rows; they were repaired from backups before this evidence was recorded."
