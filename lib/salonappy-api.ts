@@ -93,6 +93,9 @@ function salonappyHeaders(): HeadersInit {
   if (!token) throw new Error("Salonappy token is not configured");
   return {
     accept: "application/json, text/plain, */*",
+    "accept-language": "tr-TR,tr;q=0.9,en;q=0.8",
+    "user-agent":
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
     authorization: `Bearer ${token}`,
     origin: "https://webapp.salonappy.com",
     referer: "https://webapp.salonappy.com/",
@@ -148,7 +151,7 @@ async function fetchJson<T>(url: string, options: FetchOptions = {}): Promise<T>
       }
     }
   }
-  throw new Error(lastError);
+  throw new Error(`${lastError} (${new URL(url).pathname})`);
 }
 
 export async function mapWithConcurrency<T, R>(
