@@ -192,13 +192,13 @@ export async function fetchCurrentBookings(
 export async function fetchBookingDetails(
   sessions: string[],
 ): Promise<Record<string, SalonappyBookingDetail>> {
-  const pairs = await mapWithConcurrency(sessions, 2, async (session) => {
+  const pairs = await mapWithConcurrency(sessions, 4, async (session) => {
     const url = `${API_BASE}/booking/detail?session=${encodeURIComponent(session)}`;
     const json = await fetchJson<{
       status: number;
       data?: { booking?: SalonappyBookingDetail };
     }>(url);
-    await sleep(350);
+    await sleep(100);
     if (json.status !== 1 || !json.data?.booking) return null;
     return { session, detail: json.data.booking };
   });
@@ -239,9 +239,7 @@ export async function fetchRecentPackageSales(
 }
 
 export async function fetchAllPackageSales(): Promise<SalonappyPackageSale[]> {
-  const rows: SalonappyPackageSale[] = [];
-  let offset = 0;
-  for (let page = 0; page < 60; page += 1) {
+  const fetchPage = async (offset: number) => {
     const url = `${API_BASE}/package_sale/list_v2?offset=${offset}&limit=500`;
     const json = await fetchJson<{
       status: number;
@@ -253,12 +251,21 @@ export async function fetchAllPackageSales(): Promise<SalonappyPackageSale[]> {
     if (json.status !== 1 || !Array.isArray(json.data?.package_sales)) {
       throw new Error("Paket satış listesi alınamadı");
     }
-    const pageRows = json.data.package_sales;
-    rows.push(...pageRows);
-    offset += pageRows.length;
-    const total = Number(json.data.total_records) || 0;
-    if (pageRows.length === 0 || (total > 0 && rows.length >= total)) break;
-    await sleep(300);
+    return {
+      rows: json.data.package_sales,
+      total: Number(json.data.total_records) || 0,
+    };
+  };
+
+  const first = await fetchPage(0);
+  const rows = [...first.rows];
+  const offsets: number[] = [];
+  for (let offset = 500; offset < first.total && offset < 30000; offset += 500) {
+    offsets.push(offset);
+  }
+  if (offsets.length > 0) {
+    const pages = await mapWithConcurrency(offsets, 4, fetchPage);
+    for (const page of pages) rows.push(...page.rows);
   }
   return rows.filter(
     (row) => row.is_valid !== false && !(row as { deleted_at?: unknown }).deleted_at,
@@ -268,13 +275,13 @@ export async function fetchAllPackageSales(): Promise<SalonappyPackageSale[]> {
 export async function fetchPackagePayments(
   groupIds: string[],
 ): Promise<Record<string, { totalPayment: number; payments: SalonappyPayment[] }>> {
-  const pairs = await mapWithConcurrency(groupIds, 2, async (groupId) => {
+  const pairs = await mapWithConcurrency(groupIds, 4, async (groupId) => {
     const url = `${API_BASE}/package_sale/payments_v2?package_sale_group_id=${encodeURIComponent(groupId)}`;
     const json = await fetchJson<{
       status: number;
       data?: { total_payment?: number; payments?: SalonappyPayment[] };
     }>(url);
-    await sleep(350);
+    await sleep(100);
     if (json.status !== 1 || !json.data) return null;
     return {
       groupId,

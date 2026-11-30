@@ -190,6 +190,7 @@ type BuiltState = {
   newlyCanceledRows: number;
   promotions: any;
   customers: any[];
+  changed: boolean;
   summary: SyncSummary;
 };
 
@@ -471,12 +472,20 @@ function buildState(args: {
     totalPackageSales: promotions.packageSales.length,
   };
 
+  const changed =
+    appointmentsToCreate.length > 0 ||
+    cancelIds.length > 0 ||
+    nextSales.length > 0 ||
+    updatedPackageGroups > 0 ||
+    newCustomers > 0;
+
   return {
     appointments: appointmentsToCreate,
     cancelIds,
     newlyCanceledRows,
     promotions,
     customers,
+    changed,
     summary,
   };
 }
@@ -599,10 +608,12 @@ export async function runSalonappySync(): Promise<SyncSummary> {
           skipDuplicates: true,
         });
       }
-      await tx.business.update({
-        where: { id: BUSINESS_ID },
-        data: { promotions: built.promotions, customers: built.customers },
-      });
+      if (built.changed) {
+        await tx.business.update({
+          where: { id: BUSINESS_ID },
+          data: { promotions: built.promotions, customers: built.customers },
+        });
+      }
       return built.summary;
     },
     { timeout: 120_000, maxWait: 10_000 },

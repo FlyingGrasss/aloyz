@@ -36,10 +36,16 @@ export async function POST(request: Request) {
   if (!isAdmin && !isOwner) return unauthorized();
 
   const origin = request.headers.get("origin");
-  const expectedOrigin = process.env.NEXTAUTH_URL || process.env.NEXT_PUBLIC_APP_URL;
-  if (origin && expectedOrigin) {
+  if (origin) {
     try {
-      if (new URL(origin).host !== new URL(expectedOrigin).host) {
+      const originHost = new URL(origin).host;
+      const allowedHosts = new Set([
+        new URL(request.url).host,
+        "aloyz.co",
+        "www.aloyz.co",
+        "localhost:3000",
+      ]);
+      if (!allowedHosts.has(originHost)) {
         return NextResponse.json(
           { code: "BAD_ORIGIN", message: "Geçersiz istek kaynağı." },
           { status: 403 },
