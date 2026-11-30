@@ -219,7 +219,7 @@ export async function fetchRecentPackageSales(
   const rows: SalonappyPackageSale[] = [];
   let offset = 0;
   for (let page = 0; page < 20; page += 1) {
-    const url = `${API_BASE}/package_sale/list_v2?offset=${offset}&limit=500&date_start=${dateStart}&date_end=${dateEnd}`;
+    const url = `${API_BASE}/package_sale/list?offset=${offset}&limit=500&date_start=${dateStart}&date_end=${dateEnd}`;
     const json = await fetchJson<{
       status: number;
       data?: {

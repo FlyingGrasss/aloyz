@@ -538,8 +538,32 @@ export async function runSalonappySync(): Promise<SyncSummary> {
     .filter((session) => !initialSessions.has(session));
   const details = await fetchBookingDetails(extraSessions);
 
-  const importGroups = new Map<string, SalonappyPackageSale>();
+  const groupedWindowRows: SalonappyPackageSale[] = [];
+  const groupedById = new Map<string, SalonappyPackageSale>();
   for (const row of windowRows) {
+    const groupId = String(row.group_id || row.id);
+    const line = {
+      id: row.id,
+      service_id: row.service_id,
+      service_text: row.service_text,
+      quantity: row.quantity,
+      total_amount: row.total_amount,
+      remaining_usage: row.remaining_usage as string | number | undefined,
+      type: row.type,
+    };
+    const existing = groupedById.get(groupId);
+    if (existing) {
+      const items = Array.isArray(existing.group_items) ? existing.group_items : [];
+      existing.group_items = [...items, line];
+    } else {
+      const grouped = { ...row, group_items: [line] } as SalonappyPackageSale;
+      groupedById.set(groupId, grouped);
+      groupedWindowRows.push(grouped);
+    }
+  }
+
+  const importGroups = new Map<string, SalonappyPackageSale>();
+  for (const row of groupedWindowRows) {
     const groupId = String(row.group_id || row.id);
     const existing = importGroups.get(groupId);
     if (!existing || models(row).length > models(existing).length) {
