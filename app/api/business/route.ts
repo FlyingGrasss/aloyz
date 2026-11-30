@@ -13,6 +13,12 @@ import {
 } from "@/lib/packageUsage";
 import { compileSystemPrompt } from "@/lib/promptCompiler";
 import { prisma } from "@/lib/prisma";
+import {
+  assertBusinessJsonRevision,
+  BusinessJsonRevisionConflict,
+  incrementBusinessJsonRevision,
+  lockBusinessJson,
+} from "@/lib/business-json-revision";
 import { NextRequest } from "next/server";
 
 const PROFILE_FIELDS = [
@@ -251,25 +257,49 @@ export async function POST(request: NextRequest) {
       canManageSetup,
     );
     try {
-      const existingBusiness = await prisma.business.findUnique({
-        where: { id: accessibleBusiness.id },
-        select: { checkouts: true, promotions: true },
-      });
-      if (existingBusiness && payload.checkouts !== undefined) {
-        payload.promotions = applyCheckoutAttendanceUsage({
-          previousCheckouts: existingBusiness.checkouts,
-          nextCheckouts: payload.checkouts,
-          promotions: payload.promotions ?? existingBusiness.promotions,
+      const touchesProtectedJson = ["customers", "promotions", "checkouts"].some(
+        (field) => payload[field] !== undefined,
+      );
+      const business = await prisma.$transaction(async (tx) => {
+        const current = await lockBusinessJson(tx, accessibleBusiness.id);
+        if (!current) return null;
+        const updateData = { ...payload };
+        if (touchesProtectedJson) {
+          assertBusinessJsonRevision(rest.jsonRevision, current.jsonRevision);
+        }
+        if (updateData.checkouts !== undefined) {
+          updateData.promotions = applyCheckoutAttendanceUsage({
+            previousCheckouts: current.checkouts,
+            nextCheckouts: updateData.checkouts,
+            promotions: updateData.promotions ?? current.promotions,
+          });
+        } else if (updateData.promotions !== undefined) {
+          updateData.promotions = normalizePackageSales(updateData.promotions);
+        }
+        return tx.business.update({
+          where: { id: accessibleBusiness.id },
+          data: {
+            ...updateData,
+            ...(touchesProtectedJson
+              ? { jsonRevision: incrementBusinessJsonRevision(current.jsonRevision) }
+              : {}),
+          },
         });
-      } else if (payload.promotions !== undefined) {
-        payload.promotions = normalizePackageSales(payload.promotions);
-      }
-      const business = await prisma.business.update({
-        where: { id: accessibleBusiness.id },
-        data: payload,
       });
+      if (!business) {
+        return Response.json({ error: "İşletme bulunamadı." }, { status: 404 });
+      }
       return Response.json(business);
     } catch (error: any) {
+      if (error instanceof BusinessJsonRevisionConflict) {
+        return Response.json(
+          {
+            code: error.code,
+            error: "İşletme verisi siz düzenlerken değişti. Kaydetme reddedildi; mevcut taslağınız ekranda duruyor. Lütfen taslağınızı kopyalayıp gözden geçirin, ardından yeniden yükleyin.",
+          },
+          { status: 409 },
+        );
+      }
       console.error("Business update error:", error);
       return Response.json({ error: error.message }, { status: 500 });
     }

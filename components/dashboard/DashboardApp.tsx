@@ -128,6 +128,7 @@ export function DashboardApp() {
   } | null>(null);
   const [whatsAppInstance, setWhatsAppInstance] = useState<any | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [syncProgress, setSyncProgress] = useState("");
   const [qrCodeBase64, setQrCodeBase64] = useState<string | null>(null);
   const [qrLoading, setQrLoading] = useState(false);
   const [instagramNotice, setInstagramNotice] = useState<string | null>(null);
@@ -380,22 +381,43 @@ export function DashboardApp() {
     setSyncing(true);
     setSuccessMsg("");
     setErrorMsg("");
+    setSyncProgress("Senkron işlemi başlatılıyor…");
     try {
-      const res = await fetch("/api/admin/salonappy-sync", { method: "POST" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErrorMsg(t(data.message || "Senkron tamamlanamadı."));
-        return;
+      let result: any = null;
+      let action: "start" | "continue" = "start";
+      let jobId: string | undefined;
+      while (true) {
+        const res = await fetch("/api/admin/salonappy-sync", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(action === "start" ? { action } : { action, jobId }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 202 && data.busy === true) {
+          setErrorMsg(t("Senkronizasyon başka bir istekte devam ediyor. Birkaç saniye sonra düğmeye yeniden basarak güvenle devam edebilirsiniz."));
+          return;
+        }
+        if (!res.ok) throw new Error(data.message || "Senkron tamamlanamadı. Yeniden deneyin.");
+        result = data;
+        jobId = data.jobId;
+        const phase = typeof data.phase === "string" ? data.phase : "İşleniyor";
+        const progress = typeof data.progress === "number" ? ` (${data.progress}%)` : "";
+        setSyncProgress(`${phase}${progress}`);
+        if (data.status === "succeeded" || data.status === "completed") break;
+        if (data.status === "failed") throw new Error("Senkron başarısız oldu. Yeniden deneyin.");
+        if (typeof jobId !== "string" || !jobId) throw new Error("İşlem durumu alınamadı. Yeniden deneyin.");
+        action = "continue";
       }
-      const summary = data.summary || {};
+      const summary = result?.summary || {};
       setSuccessMsg(
         `Senkron tamamlandı: ${summary.newAppointmentLines || 0} randevu satırı, ${summary.newPackageRows || 0} paket satırı, ${summary.newCustomers || 0} yeni müşteri.`,
       );
       await fetchBusiness();
     } catch {
-      setErrorMsg(t("Senkron sırasında sunucu hatası oluştu."));
+      setErrorMsg(t("Senkron durakladı. Salonappy senkronu düğmesine yeniden basarak güvenle devam edebilirsiniz."));
     } finally {
       setSyncing(false);
+      setSyncProgress("");
     }
   }
 
@@ -474,6 +496,7 @@ export function DashboardApp() {
         ...normalizedBusiness,
         conversations: undefined,
         appointments: undefined,
+        jsonRevision: normalizedBusiness.jsonRevision,
       };
       const res = isAdminMode
         ? await fetch("/api/admin", {
@@ -489,7 +512,11 @@ export function DashboardApp() {
 
       const data = await res.json();
       if (!res.ok) {
-        setErrorMsg(t(data.error || "Kaydetme sırasında hata oluştu."));
+        setErrorMsg(
+          res.status === 409
+            ? t("Kaydetme, güncel olmayan taslak nedeniyle reddedildi. Mevcut taslağınız ekranda duruyor; lütfen kopyalayıp gözden geçirin ve ardından yeniden yükleyin.")
+            : t(data.error || "Kaydetme sırasında hata oluştu."),
+        );
         return false;
       }
       setBusiness((prev) => ({
@@ -976,6 +1003,11 @@ export function DashboardApp() {
                     : t("Salonappy senkronu")}
                 </Button>
               </div>
+            )}
+            {canSyncSalonappy && syncing && (
+              <p className="mb-3 text-right text-xs text-zinc-600" role="status" aria-live="polite" aria-busy="true">
+                {syncProgress}
+              </p>
             )}
             {successMsg && (
               <div

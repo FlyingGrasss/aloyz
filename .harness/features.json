@@ -1,6 +1,6 @@
 {
   "project": "aloyz",
-  "updated": "2026-11-25",
+  "updated": "2026-11-30",
   "verification": {
     "install": "pnpm install",
     "verify": [
@@ -11,13 +11,45 @@
   },
   "features": [
     {
+      "id": "salonappy-live-button-recovery",
+      "priority": 1,
+      "area": "dashboard/admin",
+      "title": "Make the production Salonappy sync button complete successfully",
+      "user_visible_behavior": "The business owner can run the Salonappy sync from the dashboard and see a success result instead of the generic failure message.",
+      "files": [
+        "lib/salonappy-api.ts",
+        "lib/salonappy-sync.ts",
+        "app/api/admin/salonappy-sync/route.ts",
+        "components/dashboard/DashboardApp.tsx",
+        "prisma/schema.prisma",
+        "prisma/migrations/**",
+        "lib/salonappy-sync-jobs.ts",
+        "lib/business-json-revision.ts",
+        "app/api/business/route.ts",
+        "app/api/admin/route.ts",
+        "app/api/appointments/[id]/route.ts",
+        "tests/salonappy-*.spec.ts",
+        "tests/business-json-revision.spec.ts"
+      ],
+      "status": "in_progress",
+      "verification": [
+        "pnpm exec tsc --noEmit",
+        "pnpm exec eslint lib/salonappy-api.ts lib/salonappy-sync.ts app/api/admin/salonappy-sync/route.ts",
+        "The latest production commit is Ready and https://aloyz.co points to it.",
+        "With an owner session, one dashboard sync click returns the success state; Vercel logs show no sync error for that request.",
+        "A repeated sync is safe and does not create duplicate package or appointment rows."
+      ],
+      "evidence": null,
+      "notes": "Production alias aloyz.co is Ready on commit 3b08e1f; owner click failed with sanitized non-JSON `/api/booking/list` error. API parser/page helpers and job/staging schema groundwork exist locally; migrations are unapplied and no live sync has run. Safe resumable apply requires staged validated data, explicit detail confirmation before cancellation, and a shared concurrency invariant for every writer of Business customers/promotions JSON. User grants standing permission to push/deploy completed testable changes, including required additive migrations; keep unrelated dirty mobile files and AGENTS.md deletion untouched. No cron. Do not deploy unfinished/unverified code."
+    },
+    {
       "id": "salonappy-sync-rate-limit-hardening",
       "priority": 5,
       "area": "dashboard/admin",
       "title": "Prevent Salonappy rate limiting during admin sync",
       "user_visible_behavior": "The admin sync button no longer fails with the temporary limit warning; it makes far fewer requests, paces them, and retries with backoff when Salonappy throttles.",
       "files": ["lib/salonappy-api.ts", "lib/salonappy-sync.ts", "app/api/admin/salonappy-sync/route.ts"],
-      "status": "passing",
+      "status": "not_started",
       "verification": [
         "pnpm exec tsc --noEmit and targeted ESLint clean.",
         "Payment history is fetched only for new groups and groups whose source paid amount increased.",
@@ -26,18 +58,8 @@
         "A real sync completed in 21 seconds after parallelising list pages and skipping unchanged business writes; earlier timing was 51-64 seconds and caused a generic timeout-style error on the live button.",
         "The accidental 9,328 duplicate package rows were removed; package sales are back to 3,695 with 0 bad group IDs and 0 duplicate IDs."
       ],
-      "evidence": {
-        "date": "2026-11-26",
-        "commit": "8a65bac",
-        "commands": [
-          "pnpm exec tsc --noEmit",
-          "pnpm exec eslint lib/salonappy-api.ts lib/salonappy-sync.ts app/api/admin/salonappy-sync/route.ts",
-          "direct runSalonappySync(): 21s, 0 new rows, total 3,725; earlier 64s run imported 92 sessions / 30 package rows successfully",
-          "read-only DB audit: 3,695 sales, 2,824 groups, 0 bad group IDs, 0 duplicate IDs"
-        ],
-        "result": "Rate-limit fix and import-window fix verified. Two background test runs with the earlier buggy build created duplicate package rows; they were repaired from backups before this evidence was recorded."
-      },
-      "notes": "2026-11-26. The full-list comparison initially imported 9,328 old sale rows as new packages; the fix limits imports to the last imported date. No cron, no separate server."
+      "evidence": null,
+      "notes": "Evidence at 8a65bac is stale: lib/salonappy-api.ts and lib/salonappy-sync.ts changed in commits 491355e, f99db18, and 3b08e1f. Re-verify after the production recovery feature."
     },
     {
       "id": "admin-salonappy-sync-button",
@@ -51,7 +73,7 @@
         "app/api/admin/salonappy-sync/route.ts",
         "components/dashboard/DashboardApp.tsx"
       ],
-      "status": "passing",
+      "status": "not_started",
       "verification": [
         "pnpm exec tsc --noEmit",
         "Targeted ESLint clean on the three new files.",
@@ -61,19 +83,8 @@
         "The route authorizes global admin or an ACTIVE owner membership for cmsg51y28000004l6hacg2plq; employees and anonymous requests get 403.",
         "SALONAPPY_TOKEN is configured as a server-only Vercel production secret and a gitignored local env file."
       ],
-      "evidence": {
-        "date": "2026-11-25",
-        "commit": "e92e0a3",
-        "commands": [
-          "pnpm exec tsc --noEmit",
-          "pnpm exec eslint lib/salonappy-api.ts lib/salonappy-sync.ts app/api/admin/salonappy-sync/route.ts",
-          "POST http://localhost:3100/api/admin/salonappy-sync (no session) -> 403",
-          "pnpm exec tsx direct runSalonappySync() test -> first run 1 session / 1 package / 1.000 TL payment; second run 0 new rows",
-          "vercel env add SALONAPPY_TOKEN production"
-        ],
-        "result": "All executed checks passed. Reviewer subagent was unavailable (OpenCode Go subscription error), so typecheck, lint, the 403 boundary test, and the direct idempotent sync test are the recorded evidence."
-      },
-      "notes": "2026-11-25. Measured 220 concurrent Salonappy read requests in ~3s with zero rate limiting, so one serverless request is enough; no cron or step endpoint. maxDuration=60. The endpoint hardcodes business cmsg51y28000004l6hacg2plq so an admin cannot sync another business. .gitignore now ignores .vercel and .env*."
+      "evidence": null,
+      "notes": "Evidence at e92e0a3 is stale because the route/API/sync files changed in later commits; re-verify after production recovery."
     },
     {
       "id": "salonappy-live-sync-2026-11-25",

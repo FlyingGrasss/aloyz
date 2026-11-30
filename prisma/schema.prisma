@@ -105,6 +105,7 @@ model Business {
   bookingSettings      Json     @default("{}")
   botSettings          Json     @default("{}")
   special_instructions String?  @db.Text
+  jsonRevision         Int      @default(0)
 
   is_active            Boolean  @default(false) // Default to false (WhatsApp connection state)
   test_mode            Boolean  @default(false)
@@ -120,8 +121,49 @@ model Business {
   invites              BusinessInvite[]
   conversations        Conversation[]
   appointments         AppointmentTrack[]
+  salonappySyncJobs    SalonappySyncJob[]
 
   @@index([ownerId])
+}
+
+model SalonappySyncJob {
+  id                 String   @id @default(cuid())
+  businessId         String
+  status             String   @default("queued") @db.VarChar(16)
+  phase              String   @default("starting") @db.VarChar(32)
+  cursor             Json     @default("{}")
+  progress           Int      @default(0)
+  leaseToken         String?  @db.VarChar(128)
+  leaseExpiresAt     DateTime?
+  retryCount         Int      @default(0)
+  lastErrorCode      String?  @db.VarChar(64)
+  lastErrorMessage   String?  @db.VarChar(256)
+  completionSummary  String?  @db.VarChar(512)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  startedAt          DateTime?
+  completedAt        DateTime?
+
+  business           Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+  stages             SalonappySyncStage[]
+
+  @@index([businessId, createdAt(sort: Desc)])
+  @@index([status, leaseExpiresAt])
+}
+
+model SalonappySyncStage {
+  id        String   @id @default(cuid())
+  jobId     String
+  kind      String   @db.VarChar(32)
+  sourceId  String   @db.VarChar(128)
+  payload   Json
+  createdAt DateTime @default(now())
+
+  job       SalonappySyncJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, kind, sourceId])
+  @@index([jobId, kind])
+  @@index([jobId, sourceId])
 }
 
 model BusinessMembership {

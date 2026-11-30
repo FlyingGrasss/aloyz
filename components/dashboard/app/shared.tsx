@@ -441,6 +441,7 @@ export type BotSettings = {
 
 export type Business = {
   id: string;
+  jsonRevision?: number;
   createdAt?: string;
   updatedAt?: string;
   slug: string;

@@ -6,6 +6,10 @@ import {
 } from "@/lib/businessAccess";
 import { applyAppointmentAttendanceUsage } from "@/lib/packageUsage";
 import { prisma } from "@/lib/prisma";
+import {
+  incrementBusinessJsonRevision,
+  lockBusinessJson,
+} from "@/lib/business-json-revision";
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 
@@ -227,92 +231,100 @@ export async function PATCH(
     }
   }
 
-  const business = await prisma.business.findUnique({
-    where: { id: appointment.businessId },
-    select: {
-      services: true,
-      staff: true,
-      promotions: true,
-      customers: true,
-    },
-  });
-  const services = Array.isArray(business?.services)
-    ? (business.services as BusinessService[])
-    : [];
-  const staff = Array.isArray(business?.staff)
-    ? (business.staff as Array<{ id?: string }>)
-    : [];
-  const customers = Array.isArray(business?.customers)
-    ? (business.customers as BusinessCustomer[])
-    : [];
-
-  if (
-    data.serviceId !== undefined &&
-    data.serviceId !== null &&
-    !services.some((service) => service.id === data.serviceId)
-  ) {
-    return Response.json({ error: "Invalid service" }, { status: 400 });
-  }
-  if (
-    data.staffId !== undefined &&
-    data.staffId !== null &&
-    !staff.some((member) => member.id === data.staffId)
-  ) {
-    return Response.json({ error: "Invalid staff" }, { status: 400 });
-  }
-
-  const nextAppointment = { ...appointment, ...data } as AppointmentRecord;
-  const previousCompleted = appointment.status === "COMPLETED";
-  const nextStatus =
-    typeof data.status === "string" ? data.status : appointment.status;
-  const nextCompleted = nextStatus === "COMPLETED";
-  const previousUsageAppointment = toPackageUsageAppointment(
-    appointment,
-    resolveCustomerId(customers, appointment),
-    resolveServiceName(services, appointment),
-  );
-  const nextUsageAppointment = toPackageUsageAppointment(
-    nextAppointment,
-    resolveCustomerId(customers, nextAppointment),
-    resolveServiceName(services, nextAppointment),
-  );
-  const usage =
-    previousCompleted || nextCompleted
-      ? applyAppointmentAttendanceUsage({
-          previousAppointment: previousUsageAppointment,
-          nextAppointment: nextUsageAppointment,
-          promotions: business?.promotions,
-        })
-      : { promotions: business?.promotions, changes: [] };
-
-  let updated;
-  if (usage.changes.length > 0) {
-    const [, appointmentResult] = await prisma.$transaction([
-      prisma.business.update({
-        where: { id: appointment.businessId },
-        data: {
-          promotions: usage.promotions as Prisma.InputJsonValue,
-        },
-      }),
-      prisma.appointmentTrack.update({
+  try {
+    const result = await prisma.$transaction(async (tx) => {
+      const business = await lockBusinessJson(tx, appointment.businessId);
+      const currentAppointment = (await tx.appointmentTrack.findUnique({
         where: { id },
-        data,
-      }),
-    ]);
-    updated = appointmentResult;
-  } else {
-    updated = await prisma.appointmentTrack.update({
-      where: { id },
-      data,
-    });
-  }
+        select: {
+          id: true,
+          businessId: true,
+          customerName: true,
+          phone: true,
+          date: true,
+          time: true,
+          serviceId: true,
+          staffId: true,
+          description: true,
+          status: true,
+        },
+      })) as AppointmentRecord | null;
+      if (!currentAppointment || currentAppointment.businessId !== appointment.businessId) {
+        return { error: "not-found" as const };
+      }
+      if (!business) return { error: "not-found" as const };
 
-  return Response.json({
-    appointment: updated,
-    packageUsage: {
-      changes: usage.changes,
-      wasCompleted: appointment.status === "COMPLETED",
-      isCompleted: updated.status === "COMPLETED",
-    },
-  });
+      const services = Array.isArray(business.services)
+        ? (business.services as BusinessService[])
+        : [];
+      const staff = Array.isArray(business.staff)
+        ? (business.staff as Array<{ id?: string }>)
+        : [];
+      const customers = Array.isArray(business.customers)
+        ? (business.customers as BusinessCustomer[])
+        : [];
+      if (
+        data.serviceId !== undefined &&
+        data.serviceId !== null &&
+        !services.some((service) => service.id === data.serviceId)
+      ) return { error: "invalid-service" as const };
+      if (
+        data.staffId !== undefined &&
+        data.staffId !== null &&
+        !staff.some((member) => member.id === data.staffId)
+      ) return { error: "invalid-staff" as const };
+
+      const nextAppointment = { ...currentAppointment, ...data } as AppointmentRecord;
+      const previousCompleted = currentAppointment.status === "COMPLETED";
+      const nextStatus = typeof data.status === "string" ? data.status : currentAppointment.status;
+      const nextCompleted = nextStatus === "COMPLETED";
+      const usage = previousCompleted || nextCompleted
+        ? applyAppointmentAttendanceUsage({
+            previousAppointment: toPackageUsageAppointment(
+              currentAppointment,
+              resolveCustomerId(customers, currentAppointment),
+              resolveServiceName(services, currentAppointment),
+            ),
+            nextAppointment: toPackageUsageAppointment(
+              nextAppointment,
+              resolveCustomerId(customers, nextAppointment),
+              resolveServiceName(services, nextAppointment),
+            ),
+            promotions: business.promotions,
+          })
+        : { promotions: business.promotions, changes: [] };
+
+      const updated = await tx.appointmentTrack.update({ where: { id }, data });
+      if (usage.changes.length > 0) {
+        await tx.business.update({
+          where: { id: currentAppointment.businessId },
+          data: {
+            promotions: usage.promotions as Prisma.InputJsonValue,
+            jsonRevision: incrementBusinessJsonRevision(business.jsonRevision),
+          },
+        });
+      }
+      return {
+        updated,
+        changes: usage.changes,
+        wasCompleted: previousCompleted,
+        isCompleted: updated.status === "COMPLETED",
+      };
+    });
+    if ("error" in result) {
+      if (result.error === "invalid-service") return Response.json({ error: "Invalid service" }, { status: 400 });
+      if (result.error === "invalid-staff") return Response.json({ error: "Invalid staff" }, { status: 400 });
+      return Response.json({ error: "Appointment not found" }, { status: 404 });
+    }
+    return Response.json({
+      appointment: result.updated,
+      packageUsage: {
+        changes: result.changes,
+        wasCompleted: result.wasCompleted,
+        isCompleted: result.isCompleted,
+      },
+    });
+  } catch {
+    return Response.json({ error: "Unable to update appointment" }, { status: 500 });
+  }
 }

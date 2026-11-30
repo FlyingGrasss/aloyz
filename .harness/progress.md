@@ -5,12 +5,129 @@
 - Branch: `main`
 - Standard startup: `pnpm dev`
 - Standard verification: `pnpm exec tsc --noEmit` plus targeted ESLint
-- Last known green commit: `f130e51` (typecheck clean; admin sync button committed)
-- Highest priority unfinished feature: `cash-register-report`
-- Current blocker: none.
-- Last known green commit: `8a65bac` (typecheck clean; sync speed and origin fixes committed).
+- Last known green commit: `3b08e1f` (typecheck and targeted ESLint clean; production Ready)
+- Highest priority unfinished feature: `salonappy-live-button-recovery`
+- Current blocker: safe resumable apply requires staging plus a shared concurrency invariant across all writers to Business `customers`/`promotions`; remaining workflow is unfinished.
+- Active feature: `salonappy-live-button-recovery` — continue bounded, staged sync with complete-scan-gated cancellations; retain owner dashboard button and no cron.
+- Deployment preference: user explicitly directs that completed, testable changes should always be pushed/deployed for production testing. Treat this as standing approval for required additive migrations and deployment after reviewer, verification, and commit gates. Do not push unfinished code or unrelated dirty mobile changes.
 
 ## Session record
+
+### 2026-11-30 — Continue production Salonappy sync failure test
+- Goal: establish whether the deployed owner dashboard sync succeeds after the `package_sale/list` fallback change.
+- Completed:
+  - Read baseline and state; current tracked code commits are `491355e`, `f99db18`, and `3b08e1f`.
+  - Added `salonappy-live-button-recovery` as the one active feature.
+  - Confirmed older sync-code evidence is stale after the later sync-file commits.
+- Verification run:
+  - `pnpm exec tsc --noEmit` — passed.
+  - `pnpm exec eslint lib/salonappy-api.ts lib/salonappy-sync.ts app/api/admin/salonappy-sync/route.ts` — passed.
+  - `pnpm exec tsx -e "import dotenv from 'dotenv'; dotenv.config({path:'.env.local'}); import { fetchRecentPackageSales } from './lib/salonappy-api'; fetchRecentPackageSales('2026-11-23','2026-11-30')..."` — read-only source fetch passed; 51 rows.
+  - `vercel inspect https://aloyz.co` — Ready; alias points to deployment built from `3b08e1f`.
+  - `vercel logs https://aloyz.co --since 20m` — no `POST /api/admin/salonappy-sync`; only auth-session GET entries.
+- Reviewer verdict: not applicable; no source diff. Desktop agent unavailable due provider free-use limit.
+- Next best action: owner reloads/signs in to the dashboard and clicks sync once; inspect Vercel logs for that request and the displayed result.
+- Known risks:
+  - The previous browser attempt showed no sync POST and may have been redirected to login; do not claim production success without the POST result.
+  - Local package-list API success does not prove Salonappy responds the same way from the Vercel runtime.
+  - Do not touch or stage unrelated mobile work or `AGENTS.md`.
+
+### 2026-11-30 — Diagnose owner retry and plan bounded sync batches
+- Goal: keep the sync within short serverless calls and recover safely from upstream invalid responses.
+- Evidence:
+  - Owner clicked the deployed button; Vercel logged `Salonappy geçersiz yanıt (/api/booking/list)` at about 19:58.
+  - This is a Salonappy response/parsing failure, not evidence of a Vercel timeout. Splitting alone will not fix it.
+- Plan:
+  - Map all sync phases, current transaction/idempotency behavior, and supported persistence before code changes.
+  - Design bounded, resumable chunks with durable cursor/checkpoints, one active job per business, safe retries, and progress/result UI; keep owner authorization and no cron.
+  - Reproduce and diagnose the invalid booking response separately; retain safe sanitized status/error reporting.
+- Verification run: `vercel logs https://aloyz.co --since 20m` — failure confirmed on `/api/booking/list`; no new source changes yet.
+- OpenCode tooling fix:
+  - Backed up global config and agent files under `%LOCALAPPDATA%\Temp\opencode\agent-model-backup-2026-11-30`.
+- Changed the default and all 13 agent profiles (custom, built-in, and hidden maintenance agents) to `openai/gpt-6-luna#low`. Provider model default effort is `low`.
+- `opencode reload` completed; `opencode debug config` shows default `openai/gpt-6-luna` and `reasoningEffort: low`; `opencode debug agents` confirms all 13 agents resolve to the OpenAI model at low effort.
+  - The planner failed on its first attempt before the change because the prior OpenCode Go free allowance was exhausted.
+- Next best action: use the newly relaunched `planner` result to implement the bounded, resumable sync flow; production still needs a successful owner click afterward.
+
+### 2026-11-30 — Planner blueprint for bounded Salonappy sync
+- Planner verdict: blueprint returned; no files changed.
+- Key decisions:
+  - A single long request is not resumable. Use a durable per-business job with conditional lease/fencing, bounded phase/cursor progress, safe status API, and dashboard-driven continuation; no cron.
+  - Keep job rows free of raw customer payloads where possible. Re-read and merge Business JSON under row lock for idempotent apply; audit concurrent writers before choosing staging.
+  - Diagnose the observed `/api/booking/list` non-JSON response separately. Splitting work cannot make a bad upstream response valid; classify HTTP/content type/size safely, with bounded retries and no raw body/token/customer data in logs.
+  - Migration/production schema application requires separate rollout approval; implementation/tests must not run a live sync.
+- Next implementation units: staging schema/migration, audit/fix all JSON writers, bounded domain/API state machine, dashboard progress UI.
+- Schema unit complete:
+  - Added `SalonappySyncJob` and partial unique active-job index in `prisma/schema.prisma` and `prisma/migrations/20261130090000_add_salonappy_sync_jobs/migration.sql`; `cursor` is JSONB for bounded scalar/ID checkpoints, not raw customer data.
+  - Worker verification: `pnpm exec prisma validate` — passed. No DB connection or migration command was run; migration SQL remains unapplied.
+- API response unit complete:
+  - Updated `lib/salonappy-api.ts` to classify HTTP separately, validate success status and endpoint envelopes, enforce a 1MB streaming body limit, bound retries/timeouts, and log sanitized diagnostics. Added one-page booking/package helpers and request options for details/payments; batches are capped at 100 IDs.
+  - Worker verification: `pnpm exec tsx --test tests/salonappy-api.spec.ts` — 4 passed; targeted ESLint, full `pnpm exec tsc --noEmit`, and sync-route ESLint all passed.
+  - No Salonappy request or live sync was made.
+- Schema follow-up: `pnpm exec prisma generate` — passed; Prisma Client v7.8.0 generated locally from the new job model.
+- Backend worker stopped without editing: safe design needs explicit staged apply; cannot safely wrap the current monolithic sync. It flagged that appointments must not be canceled until every booking page/detail succeeds and that package JSON updates need protection from concurrent dashboard writers.
+- Planner re-plan verdict: staged `SalonappySyncStage` rows with uniqueness/upsert, bounded versioned scalar cursors, booking-complete gate before cancellations, fenced leases, and safe status contract; final apply must lock/re-read/merge Business JSON. Critical constraint: every writer must join the same row-lock invariant. No code/database changes by planner.
+- API follow-up complete: payment responses require `total_payment` plus `payments[]`; booking detail requires a non-null booking object. Valid empty payments remain supported.
+- Startup verification in this resumed session: `pnpm exec tsc --noEmit` — passed.
+- Re-ran API unit verification after resuming: `pnpm exec tsx --test tests/salonappy-api.spec.ts` — 4 passed.
+- Writer inventory found three relevant paths: `/api/business` POST accepts full client `customers`/`promotions`, `/api/admin` POST accepts full business profile data, and appointment PATCH updates `promotions` from a pre-transaction snapshot. A row lock alone does not prevent a stale browser payload from overwriting newer JSON; use an expected-version conflict for full replacements and lock/re-read for appointment package usage. Other located Business update paths change integration/settings fields, not these JSON fields.
+- Local Next.js 16.2.4 Route Handler docs consulted (`node_modules/next/dist/docs/01-app/03-api-reference/03-file-conventions/route.md`); current Web Request/Response handlers and promised params conventions match.
+- Planner concurrency plan: add monotonic `Business.jsonRevision`; existing full-profile writes send expected revision, lock+compare+increment atomically, stale writes return stable 409 and are not auto-replayed. Appointment package-usage changes lock/re-read current JSON and atomically update appointment/promotions, incrementing revision when needed.
+- Ordered work units: additive revision/staging schema; shared transaction helper plus versioned business/admin routes and dashboard conflict UX; locked appointment mutation; bounded sync staging/state machine and authorized route; progress UI and replay/concurrency tests.
+- Schema worker complete: added `Business.jsonRevision` with nonnegative SQL check and `SalonappySyncStage` with allowlisted `kind`, cascade relation, unique job/kind/source key, and lookup indexes. New migration: `20261130100000_add_salonappy_sync_stages`; still unapplied. Staged payloads may contain customer details; backend must clean terminal stages and enforce retention.
+- Worker verification: `pnpm exec prisma validate` — passed; `pnpm exec prisma generate` — passed. No database connection or sync was run.
+- Primary review: revision default is backward-compatible; stage relation cascades and unique key supports replay-safe upsert. Migration is additive and ordered after the existing job-table migration.
+- Primary verification: re-ran `pnpm exec prisma validate` — passed; `pnpm exec prisma generate` — passed (Prisma Client v7.8.0). No database connection or migration was run.
+- Shared helper unit complete: `lib/business-json-revision.ts` adds the transaction row lock/current JSON read, expected revision assertion with stable conflict code, and revision increment helper; `tests/business-json-revision.spec.ts` covers matching/stale/invalid revisions.
+- Worker verification reproduced: `pnpm exec tsx --test tests/business-json-revision.spec.ts` — 3 passed; `pnpm exec tsc --noEmit` — passed; `pnpm exec eslint lib/business-json-revision.ts tests/business-json-revision.spec.ts` — passed. No live DB lock test.
+- Primary review: transaction helper locks before reading current JSON and obtains `jsonRevision`; the pure assertions cover invalid/missing revisions. Database lock and concurrent writer behavior still require integration testing.
+- Next implementation units (disjoint scopes): version `/api/business` and `/api/admin` full-profile saves with atomic lock/check/increment and explicit non-retry 409 guidance; separately refactor appointment PATCH to lock/re-read current JSON and atomically write usage + appointment.
+- Pending architecture review before the next bounded-sync unit: prove pagination completeness and cancellation safety when Salonappy's list can mutate during offset scanning; define exactly which minimal booking/package fields are staged and how partial-payment targets are chosen without stale writes.
+- Profile-route type follow-up complete: `Business.jsonRevision` is optional in the client type, DashboardApp's temporary cast was removed, and missing locked businesses now return 404 rather than revision conflict. Primary verification: `pnpm exec tsc --noEmit` — passed; `pnpm exec tsx --test tests/business-json-revision.spec.ts tests/salonappy-api.spec.ts` — 7 passed. Targeted ESLint on six touched source/test files failed with 31 errors/26 warnings; errors are on existing `any`/React-hook findings and unchanged lines, with no lint errors on the new revision changes. No route test was added.
+- Appointment transaction unit returned complete: PATCH now locks Business first, re-reads appointment/current JSON inside one transaction, computes attendance from current data, and increments `jsonRevision` atomically with promotions. Worker reports typecheck and route ESLint clean; no route/DB concurrency test infrastructure was added, so ordering/revision behavior is not integration-tested.
+- Appointment diff review: lock ordering and same-transaction usage/update are correct in structure; route-local catch now returns a generic safe 500. Still needs integration/concurrency coverage before release.
+- Scan-safety re-plan: list offset/total cannot prove a stable snapshot, so it is only a candidate generator. Proposed multi-call confirmation is `/booking/detail` for each DB future Salonappy session omitted from a completed list; cancel only on validated `details.is_cancelled === true`. False, absent/unknown, not-found, invalid, timeout, or failed detail preserves the appointment. Current helper silently omits failed results, and no local docs/tests establish that canceled bookings remain queryable or the flag is authoritative.
+- Prior sync evidence: local end-to-end sync worked when the list response was valid, but current `buildState` derives cancellation from list absence alone; this did not prove that production `/booking/list` responds as it does locally, nor that offset pagination is a snapshot. Production's observed failure remains non-JSON `/api/booking/list`.
+- Next bounded-sync implementation must add a distinct `booking_cancel_check` stage kind, explicit per-session outcomes/retries, and final cancellation only from positive detail evidence. Do not use status-list filtering until accepted values/semantics are verified. No live upstream requests were made.
+- Extended the still-unapplied staging migration's kind allowlist with `booking_cancel_check`; this migration is new/uncommitted and has never been applied, so no recorded/applied migration history was rewritten.
+- `pnpm exec prisma validate` after the stage-kind change — passed. The migration has not been applied to any DB.
+- Next API unit: expose a per-session booking cancellation check that returns only `cancelled` for `is_cancelled === true`, `active` for explicit false, and `indeterminate` for missing/invalid/error responses; cap each batch at four requests and add unit tests.
+- Cancellation-check API unit complete: new helper checks at most four sessions per invocation with one attempt and max 2500ms, returns per-session `cancelled` only for strict boolean true, `active` only for strict false, and `indeterminate` for all other/error cases. Existing import detail helper remains compatible.
+- Worker verification: `pnpm exec tsx --test tests/salonappy-api.spec.ts` — 5 passed; `pnpm exec tsc --noEmit` — passed; `pnpm exec eslint lib/salonappy-api.ts tests/salonappy-api.spec.ts` — passed. No live API calls; upstream flag semantics remain unverified.
+- Cancellation API follow-up complete: classifier validates acceptable status and booking envelope itself; >4 session IDs reject before network access rather than truncate. Worker verification: API tests 6 passed, `pnpm exec tsc --noEmit` passed, targeted ESLint passed. No live requests.
+- User reiterated: finish the active feature and push/deploy completed verified changes; no further status-only stopping. Resume implementation now.
+- Next implementation unit: build the durable bounded job engine in `lib/salonappy-sync-jobs.ts` plus adapt `lib/salonappy-sync.ts` into stage-safe transforms/apply. Use page scan + explicit `/booking/detail` cancellation checks; never infer cancellation from list absence. Then route, dashboard continuation/polling, tests, review, commit, push and deploy. Keep unrelated dirty files unstaged.
+- Parallel non-overlapping unit: replace the sync route contract and preserve the owner button while displaying per-step phase/progress and driving sequential continuation POSTs. Contract expected from the domain module: `startOrResumeSalonappySyncJob`, `advanceSalonappySyncJob(jobId)`, `getSalonappySyncJobStatus(jobId)`, each returning only safe job status.
+- Domain worker delivered only pure protocol helpers (versioned cursor <=8KB, page/ID checks, cancellation classification, merge helper), not the DB-backed job runner or apply. Its tests: 4 passed; targeted ESLint passed; typecheck failed because route imports the three missing job functions. Feature remains unimplemented; do not deploy this state.
+- Next: inspect helper/tests and shared route/UI changes; continue the actual DB-backed job engine rather than treating helper work as completion.
+- Route/UI worker complete in its disjoint files: POST start/continue calls one step; GET returns scoped no-store status; DashboardApp loops sequentially and shows progress. Its typecheck also fails on the same three missing domain exports; route ESLint clean, DashboardApp has pre-existing lint findings. No deployment.
+- Primary route hardening: changed the 2KB POST parser to stream and reject over-limit bodies before buffering; `pnpm exec eslint app/api/admin/salonappy-sync/route.ts` — passed.
+- Primary typecheck reproduced the three missing exports. User has authorized push/deploy of completed verified changes; migrations remain code-only until rollout.
+- Next implementation unit: finish the actual database-backed job runner against the local Prisma models and helper functions. A locally unapplied migration is not a reason to stop coding; do not run it until deployment rollout.
+- Primary reproduction: `pnpm exec tsx --test tests/salonappy-api.spec.ts` — 6 passed; `pnpm exec tsc --noEmit` — passed; `pnpm exec eslint lib/salonappy-api.ts tests/salonappy-api.spec.ts` — passed. Next: bounded sync phases; the earlier "fix/retest" note is superseded.
+- Next best action: fix/retest these API edges, then implement bounded job phases using list candidates plus explicit detail checks, complete booking details, package windows and payment targets.
+- Backend worker now delivered a real job lifecycle and bounded phases but flagged blocking gaps: apply may overwrite concurrent JSON; final apply lacks lease-token fencing; comparison-group payment increases are missing; >4 cancellation candidates may be skipped; status exposes internal error code; cleanup may not finalize. Checks ran before final edits and must be rerun. Feature remains in progress; do not deploy.
+- Next: inspect backend diff and repair all listed safety/correctness gaps with regression tests before review.
+- Primary code inspection: apply does read current JSON under Business lock, but lacks job-token fencing in that transaction. Cancellation phase repeats the same first four omissions indefinitely; package groups split across pages overwrite staged lines; totals may change silently; stage writes/checkpoints are not atomic; comparison payment targets are ignored; cleanup/status are not atomic and terminal summary shape mismatches DashboardApp.
+- Next work: repair stage/checkpoint fencing and phase progress, then payment/cancellation handling and terminal status/cleanup; add regression tests for each.
+- Backend follow-up reports all above gaps fixed; primary reproduced checks: `pnpm exec tsc --noEmit` — passed; `pnpm exec tsx --test tests/salonappy-sync-jobs.spec.ts` — 10 passed; `pnpm exec eslint lib/salonappy-api.ts lib/salonappy-sync.ts app/api/admin/salonappy-sync/route.ts` — passed. No DB/API/live sync. Independent reviewer is checking the full feature diff before deployment.
+- Additional primary checks: `pnpm exec tsx --test tests/salonappy-api.spec.ts tests/salonappy-sync-jobs.spec.ts tests/business-json-revision.spec.ts` — 19 passed; `pnpm exec prisma validate` — passed; ESLint on sync route, appointment route, revision helper, and focused tests — passed. Still no database transaction/integration, live upstream, or production verification.
+- Route/UI contract inspection: POST start/continue invokes one domain step, GET only returns scoped no-store status; dashboard loops continuation requests sequentially and refreshes Business at terminal success. No browser test or production request has run.
+- Reviewer verdict: FAIL. Blocking: partial comparison scan is silently discarded (misses increased payments); changing totals repeat same phase until terminal retry exhaustion without reset/actionable outcome; 8.5s lease is shorter than worst-case 4x2.5s detail batch plus DB work, allowing overlaps. Should fix: dashboard can spin while lease active; indeterminate cancellation checks become permanently checked; mismatched package groups silently skipped. Reviewer confirmed apply token fencing and route auth/body constraints. Migration files are present despite the reviewer's glob miss: `20261130090000_add_salonappy_sync_jobs` and `20261130100000_add_salonappy_sync_stages`.
+- Next: resolve blocking and should-fix findings; update reviewer and rerun all verification before commit/deploy.
+- Two repair units are active: backend failure/restart/lease/cancellation/package correctness in sync module, and dashboard/router busy-lease backoff. Confirmed both additive migration SQL files exist; neither applied.
+- Busy-lease UI unit complete: route returns 202 `busy`/`retryAfterMs` when status remains unchanged; DashboardApp exits continuation loop with actionable retry guidance. Worker TypeScript passed; targeted ESLint had 0 errors and 3 existing unused-variable warnings in sync module. Reviewer must check busy detection based on unchanged phase/progress.
+- Primary review caught that same-phase pagination can legitimately leave both phase and coarse progress unchanged; this busy heuristic can stop a valid run. Follow-up is replacing it with an explicit claim/busy result before integration.
+- Route/UI targeted ESLint rerun reports 15 DashboardApp errors/4 warnings (existing `any`, effect-setState, unescaped copy; one `any` at sync result line is feature-area code). Route has no reported lint findings. TypeScript had passed before busy heuristic review.
+- Busy detection follow-up now compares `updatedAt` before/after and requires an active lease, avoiding false positives from same-phase pagination. Worker reports route typecheck/lint passed. Reviewer noted a small possible timestamp race; primary review required.
+- Primary typecheck caught a final backend-call signature error after the last worker edit (`fetchRecentPackageSalesPage` missing page-size argument); worker is correcting and will rerun checks. Do not use the earlier green verification until reproduced after this fix.
+- Backend follow-up reports all reviewer findings addressed: bounded phase restarts/terminal failure, lease adjusted to the route budget, unresolved cancellation retries with final preserve, explicit invalid-package reporting, and stable appointment fallback IDs. Primary reran: `pnpm exec tsc --noEmit` — passed; `pnpm exec tsx --test tests/salonappy-api.spec.ts tests/salonappy-sync-jobs.spec.ts tests/business-json-revision.spec.ts` — 23 passed; targeted required ESLint — passed; `pnpm exec prisma validate` — passed. No DB/API/live production checks.
+- Independent re-review underway. Deployment cannot be certified until reviewer verdict and explicit migration/deployment ordering are verified; do not run `migrate deploy` without confirming target environment and migration status.
+- Independent re-review verdict: FAIL, two blockers. `lib/salonappy-sync.ts` comparison phase catches all errors and treats DB/checkpoint/lost-lease as source-change restart; restrict reset to page-validation errors. Booking restart clears details/cancellation stages but not `booking_page`, causing duplicate-ID failure on rescan; clear page stages or deduplicate valid repeated page data. Reviewer found no other confirmed blockers; do not push/deploy yet.
+- Repair is delegated; no source changes by primary during worker edit. Next gate: reproduce focused tests/typecheck/lint, then re-review, then commit and push/deploy only if clean.
+- Primary verification after blocker fixes: `pnpm exec tsc --noEmit` — passed; `pnpm exec tsx --test tests/salonappy-api.spec.ts tests/salonappy-sync-jobs.spec.ts tests/business-json-revision.spec.ts` — 24 passed; required targeted ESLint — passed; `pnpm exec prisma validate` — passed; `git diff --check` — passed (only line-ending warnings). No DB/API/production tests.
+- Independent re-review verdict: PASS WITH NOTES, code-ready-for-push only; no blocking source findings. Reviewer could not reproduce checks because shell cwd resolved outside repo; primary's reproduced checks above are the evidence. Note: restart test covers stage-kind clearing helper, not full DB restart/checkpoint; DB integration, migration application, live API and production behavior remain unverified.
+- Next: stage only feature-owned source, tests, additive migrations, and harness state; commit code first. Then inspect migration status/rollout ordering, apply additive migrations to production if pending under the user's standing deployment authorization, push main, and verify Vercel Ready + alias before owner sync test.
 
 ### 2026-11-26 — Harden admin sync against Salonappy rate limits
 - Goal: remove the "Salonappy geçici olarak istekleri sınırlıyor" warning seen after clicking the button.

@@ -1,6 +1,12 @@
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/auth'
 import { NextRequest, NextResponse } from 'next/server'
+import {
+  assertBusinessJsonRevision,
+  BusinessJsonRevisionConflict,
+  incrementBusinessJsonRevision,
+  lockBusinessJson,
+} from '@/lib/business-json-revision'
 
 const PROFILE_FIELDS = [
   'name',
@@ -152,13 +158,38 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'No fields to update' }, { status: 400 })
     }
 
-    const business = await prisma.business.update({
-      where: { id: businessId },
-      data: updateData,
-    })
+    const touchesProtectedJson = ['customers', 'promotions', 'checkouts'].some(
+      (field) => updateData[field] !== undefined,
+    )
+    const business = touchesProtectedJson
+      ? await prisma.$transaction(async (tx) => {
+          const current = await lockBusinessJson(tx, businessId)
+          if (!current) throw new BusinessJsonRevisionConflict()
+          assertBusinessJsonRevision(body.jsonRevision, current.jsonRevision)
+          return tx.business.update({
+            where: { id: businessId },
+            data: {
+              ...updateData,
+              jsonRevision: incrementBusinessJsonRevision(current.jsonRevision),
+            },
+          })
+        })
+      : await prisma.business.update({
+          where: { id: businessId },
+          data: updateData,
+        })
 
     return NextResponse.json(business)
   } catch (error: any) {
+    if (error instanceof BusinessJsonRevisionConflict) {
+      return NextResponse.json(
+        {
+          code: error.code,
+          error: 'İşletme verisi siz düzenlerken değişti. Kaydetme reddedildi; mevcut taslağınız ekranda duruyor. Lütfen taslağınızı kopyalayıp gözden geçirin, ardından yeniden yükleyin.',
+        },
+        { status: 409 },
+      )
+    }
     console.error('Admin business update error:', error)
     return NextResponse.json({ error: error.message }, { status: 500 })
   }
