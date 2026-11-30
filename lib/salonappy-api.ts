@@ -241,7 +241,9 @@ export async function fetchRecentPackageSales(
   );
 }
 
-export async function fetchAllPackageSales(): Promise<SalonappyPackageSale[]> {
+export async function fetchAllPackageSales(
+  attempts = 3,
+): Promise<SalonappyPackageSale[]> {
   const fetchPage = async (offset: number) => {
     const url = `${API_BASE}/package_sale/list_v2?offset=${offset}&limit=500`;
     const json = await fetchJson<{
@@ -250,7 +252,7 @@ export async function fetchAllPackageSales(): Promise<SalonappyPackageSale[]> {
         package_sales?: SalonappyPackageSale[];
         total_records?: number;
       };
-    }>(url);
+    }>(url, { attempts });
     if (json.status !== 1 || !Array.isArray(json.data?.package_sales)) {
       throw new Error("Paket satış listesi alınamadı");
     }

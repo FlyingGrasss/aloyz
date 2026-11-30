@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import {
   fetchAllPackageSales,
   fetchBookingDetails,
+  fetchRecentPackageSales,
   fetchCurrentBookings,
   fetchPackagePayments,
   type SalonappyBookingDetail,
@@ -525,9 +526,9 @@ export async function runSalonappySync(): Promise<SyncSummary> {
     if (session) initialSessions.add(session);
   }
 
-  const [currentBookings, sourceRows] = await Promise.all([
+  const [currentBookings, windowRows] = await Promise.all([
     fetchCurrentBookings(today),
-    fetchAllPackageSales(),
+    fetchRecentPackageSales(packageWindowStart, today),
   ]);
   const currentSessions = new Set(
     currentBookings.map((row) => String(row.session)),
@@ -537,20 +538,31 @@ export async function runSalonappySync(): Promise<SyncSummary> {
     .filter((session) => !initialSessions.has(session));
   const details = await fetchBookingDetails(extraSessions);
 
-  const sourceGroups = new Map<string, SalonappyPackageSale>();
   const importGroups = new Map<string, SalonappyPackageSale>();
-  for (const row of sourceRows) {
+  for (const row of windowRows) {
     const groupId = String(row.group_id || row.id);
-    const existing = sourceGroups.get(groupId);
+    const existing = importGroups.get(groupId);
     if (!existing || models(row).length > models(existing).length) {
-      sourceGroups.set(groupId, row);
+      importGroups.set(groupId, row);
     }
-    if (String(row.date || "") >= packageWindowStart) {
-      const importExisting = importGroups.get(groupId);
-      if (!importExisting || models(row).length > models(importExisting).length) {
-        importGroups.set(groupId, row);
+  }
+  let comparisonGroups = importGroups;
+  try {
+    const allRows = await fetchAllPackageSales(1);
+    const fullGroups = new Map<string, SalonappyPackageSale>();
+    for (const row of allRows) {
+      const groupId = String(row.group_id || row.id);
+      const existing = fullGroups.get(groupId);
+      if (!existing || models(row).length > models(existing).length) {
+        fullGroups.set(groupId, row);
       }
     }
+    comparisonGroups = fullGroups;
+  } catch (error) {
+    console.warn(
+      "package list comparison skipped:",
+      error instanceof Error ? error.message : error,
+    );
   }
   const initialDbGroups = new Map<string, any[]>();
   for (const sale of sales) {
@@ -562,7 +574,7 @@ export async function runSalonappySync(): Promise<SyncSummary> {
   }
   const paymentTargets = new Set<string>();
   for (const groupId of importGroups.keys()) paymentTargets.add(groupId);
-  for (const [groupId, row] of sourceGroups) {
+  for (const [groupId, row] of comparisonGroups) {
     const dbRows = initialDbGroups.get(groupId) || [];
     if (dbRows.length === 0) continue;
     const sourcePaid = Number(row.paid_amount) || 0;
