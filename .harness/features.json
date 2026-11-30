@@ -40,7 +40,7 @@
         "A repeated sync is safe and does not create duplicate package or appointment rows."
       ],
       "evidence": null,
-      "notes": "Production alias aloyz.co is Ready on commit 3b08e1f; owner click failed with sanitized non-JSON `/api/booking/list` error. API parser/page helpers and job/staging schema groundwork exist locally; migrations are unapplied and no live sync has run. Safe resumable apply requires staged validated data, explicit detail confirmation before cancellation, and a shared concurrency invariant for every writer of Business customers/promotions JSON. User grants standing permission to push/deploy completed testable changes, including required additive migrations; keep unrelated dirty mobile files and AGENTS.md deletion untouched. No cron. Do not deploy unfinished/unverified code."
+      "notes": "Code commit 71411a7 pushed to main and Ready on Vercel; aloyz.co alias points to it. Both additive migrations were applied to configured production PostgreSQL. Local verification: TypeScript, 24 focused tests, targeted sync ESLint, Prisma validation all pass; reviewer PASS WITH NOTES. No owner dashboard click/live sync or duplicate-safety production test has run yet; feature remains in_progress until owner smoke test and logs confirm. User grants standing permission to push/deploy completed testable changes, including required additive migrations. Keep unrelated dirty mobile files and AGENTS.md deletion untouched. No cron."
     },
     {
       "id": "salonappy-sync-rate-limit-hardening",
