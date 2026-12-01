@@ -134,7 +134,7 @@ export function classifySalonappyHttpStatus(status: number): SalonappyResponseCl
   return "http-error";
 }
 export function validateSalonappyEnvelope(value: Record<string, unknown>, path: string): boolean {
-  if (value.status !== undefined && value.status !== 1) return false;
+  if (value.status !== undefined && value.status !== 1 && !(value.status === 2 && path.endsWith("/booking/list"))) return false;
   const data = value.data;
   if (!data || typeof data !== "object" || Array.isArray(data)) return false;
   if (path.endsWith("/booking/list")) return Array.isArray((data as Record<string, unknown>).bookings);

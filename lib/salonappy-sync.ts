@@ -362,8 +362,8 @@ function buildState(args: {
     if (!data) continue;
     const items = models(row);
     const amounts = items.map((item) => Number(item.total_amount) || 0);
-    const sourceTotal = round2(Number(row.total_amount) || 0);
-    if (!packageGroupAmountValid(items, row.total_amount)) throw new Error("invalid-package-group-amount");
+    const sourceTotal = round2(amounts.reduce((sum, amount) => sum + amount, 0));
+    if (!packageGroupAmountValid(items, sourceTotal)) throw new Error("invalid-package-group-amount");
     const phone = normalizePhone(row.client_phone_number_local || row.client_phone_number);
     let customer = phone
       ? customerByPhone.get(phone) || null
