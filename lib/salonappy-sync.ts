@@ -552,10 +552,15 @@ export async function runSalonappySync(): Promise<SyncSummary> {
   const currentSessions = new Set(
     currentBookings.map((row) => String(row.session)),
   );
-  const extraSessions = currentBookings
-    .map((row) => String(row.session))
-    .filter((session) => !initialSessions.has(session));
-  const details = await fetchBookingDetails(extraSessions);
+  const extraSessions = [...new Set(
+    currentBookings
+      .map((row) => String(row.session))
+      .filter((session) => !initialSessions.has(session)),
+  )];
+  const details: Record<string, SalonappyBookingDetail> = {};
+  for (let offset = 0; offset < extraSessions.length; offset += 100) {
+    Object.assign(details, await fetchBookingDetails(extraSessions.slice(offset, offset + 100)));
+  }
 
   const groupedWindowRows: SalonappyPackageSale[] = [];
   const groupedById = new Map<string, SalonappyPackageSale>();
