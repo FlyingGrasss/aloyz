@@ -1,4 +1,5 @@
 import { appendInstagramResult, parseInstagramOAuthState } from "@/lib/instagramOAuthState";
+import { canManageBusiness } from "@/lib/businessAccess";
 import { prisma } from "@/lib/prisma";
 import { NextRequest } from "next/server";
 
@@ -45,6 +46,10 @@ export async function GET(request: NextRequest) {
   }
 
   try {
+    if (!(await canManageBusiness(parsedState.userId, parsedState.businessId))) {
+      throw new Error("User can no longer manage this business");
+    }
+
     const redirectUri = `${getBaseUrl(request)}/api/integrations/instagram/callback`;
     const tokenRes = await fetch(TOKEN_URL, {
       method: "POST",
@@ -84,6 +89,19 @@ export async function GET(request: NextRequest) {
       throw new Error(profile.error?.message || "Instagram profile lookup failed");
     }
 
+    // Without this, Meta never sends this account's messages to the webhook.
+    const subscribeRes = await fetch(
+      `https://graph.instagram.com/v22.0/${profile.user_id || profile.id}/subscribed_apps?${new URLSearchParams({
+        subscribed_fields: "messages",
+        access_token: accessToken,
+      }).toString()}`,
+      { method: "POST" },
+    );
+    const subscribeData = await subscribeRes.json().catch(() => null);
+    if (!subscribeRes.ok || subscribeData?.success !== true) {
+      throw new Error(subscribeData?.error?.message || "Instagram webhook subscription failed");
+    }
+
     const existing = await prisma.business.findUnique({
       where: { id: parsedState.businessId },
       select: { botSettings: true },
@@ -105,8 +123,8 @@ export async function GET(request: NextRequest) {
     });
 
     return Response.redirect(resultUrl("connected"));
-  } catch (error: any) {
-    console.error("Instagram callback error:", error);
+  } catch (error) {
+    console.error("Instagram callback error:", error instanceof Error ? error.message : "unknown");
     return Response.redirect(resultUrl("failed"));
   }
 }

@@ -8,7 +8,8 @@ export type InstagramOAuthState = {
 };
 
 function sign(value: string) {
-  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET || "aloyz";
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!secret) throw new Error("AUTH_SECRET is not configured.");
   return crypto.createHmac("sha256", secret).update(value).digest("hex");
 }
 
@@ -20,7 +21,7 @@ export function createInstagramOAuthState(input: InstagramOAuthState) {
 export function parseInstagramOAuthState(state: string | null): InstagramOAuthState | null {
   if (!state) return null;
   const [payload, signature, ...rest] = state.split(".");
-  if (!payload || !signature || rest.length) return parseLegacyState(state);
+  if (!payload || !signature || rest.length) return null;
   const expected = sign(payload);
   if (signature.length !== expected.length) return null;
   if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
@@ -39,22 +40,6 @@ export function parseInstagramOAuthState(state: string | null): InstagramOAuthSt
   } catch {
     return null;
   }
-}
-
-function parseLegacyState(state: string): InstagramOAuthState | null {
-  const parts = state.split(".");
-  if (parts.length !== 4) return null;
-  const payload = parts.slice(0, 3).join(".");
-  const signature = parts[3];
-  if (!signature) return null;
-  const expected = sign(payload);
-  if (signature.length !== expected.length) return null;
-  if (!crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
-  const [userId, businessId, timestamp] = parts;
-  if (!userId || !businessId || !timestamp) return null;
-  const issuedAt = Number(timestamp);
-  if (!Number.isFinite(issuedAt)) return null;
-  return { userId, businessId, issuedAt };
 }
 
 function isAllowedMobileReturnUrl(value: string) {
