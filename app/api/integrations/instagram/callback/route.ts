@@ -45,12 +45,15 @@ export async function GET(request: NextRequest) {
     return Response.redirect(dashboardUrl);
   }
 
+  // Only the stage is logged: provider and database errors can contain tokens.
+  let stage = "access check";
   try {
     if (!(await canManageBusiness(parsedState.userId, parsedState.businessId))) {
       throw new Error("User can no longer manage this business");
     }
 
     const redirectUri = `${getBaseUrl(request)}/api/integrations/instagram/callback`;
+    stage = "code exchange";
     const tokenRes = await fetch(TOKEN_URL, {
       method: "POST",
       body: new URLSearchParams({
@@ -67,6 +70,7 @@ export async function GET(request: NextRequest) {
     }
 
     let accessToken = tokenData.access_token as string;
+    stage = "long-lived token exchange";
     const longTokenRes = await fetch(
       `${LONG_LIVED_TOKEN_URL}?${new URLSearchParams({
         grant_type: "ig_exchange_token",
@@ -74,10 +78,13 @@ export async function GET(request: NextRequest) {
         access_token: accessToken,
       }).toString()}`,
     );
-    if (longTokenRes.ok) {
-      const longTokenData = await longTokenRes.json();
-      accessToken = longTokenData.access_token || accessToken;
+    const longTokenData = await longTokenRes.json().catch(() => null);
+    if (!longTokenRes.ok || !longTokenData?.access_token) {
+      // The short-lived token dies within an hour and cannot be renewed, so never store it.
+      throw new Error("Instagram long-lived token exchange failed");
     }
+    accessToken = longTokenData.access_token;
+    stage = "profile lookup";
     const profileRes = await fetch(
       `${PROFILE_URL}?${new URLSearchParams({
         fields: "user_id,username,account_type,profile_picture_url",
@@ -90,6 +97,7 @@ export async function GET(request: NextRequest) {
     }
 
     // Without this, Meta never sends this account's messages to the webhook.
+    stage = "webhook subscription";
     const subscribeRes = await fetch(
       `https://graph.instagram.com/v22.0/${profile.user_id || profile.id}/subscribed_apps?${new URLSearchParams({
         subscribed_fields: "messages",
@@ -102,6 +110,7 @@ export async function GET(request: NextRequest) {
       throw new Error(subscribeData?.error?.message || "Instagram webhook subscription failed");
     }
 
+    stage = "saving";
     const existing = await prisma.business.findUnique({
       where: { id: parsedState.businessId },
       select: { botSettings: true },
@@ -123,8 +132,8 @@ export async function GET(request: NextRequest) {
     });
 
     return Response.redirect(resultUrl("connected"));
-  } catch (error) {
-    console.error("Instagram callback error:", error instanceof Error ? error.message : "unknown");
+  } catch {
+    console.error("Instagram callback failed at:", stage);
     return Response.redirect(resultUrl("failed"));
   }
 }
