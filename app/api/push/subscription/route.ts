@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   const data = { businessId, userId: user.id, p256dh: keys.p256dh, auth: keys.auth };
   await prisma.pushSubscription.upsert({
     where: { endpoint },
-    update: data,
+    update: { ...data, createdAt: new Date() },
     create: { endpoint, ...data },
   });
 

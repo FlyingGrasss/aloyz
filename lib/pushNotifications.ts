@@ -4,7 +4,10 @@ import { getPushQuietMinutes } from "@/lib/pushQuietPeriod";
 
 export type PushPayload = { title: string; body: string; url: string; tag: string };
 
-type Device = { id: string; endpoint: string; p256dh: string; auth: string };
+/** Push services can briefly reject a device that has only just registered. */
+const NEW_DEVICE_MS = 10 * 60 * 1000;
+
+type Device = { id: string; endpoint: string; p256dh: string; auth: string; createdAt: Date };
 
 /** The browser supplies this URL and the server posts to it, so only real push services are allowed. */
 export function isAllowedPushEndpoint(value: unknown): value is string {
@@ -49,13 +52,13 @@ export async function sendPush(devices: Device[], payload: PushPayload) {
         return true;
       } catch (error) {
         const status = (error as { statusCode?: number })?.statusCode;
-        if (status === 404 || status === 410) {
+        // Status only: the raw error contains the device endpoint.
+        console.error("Push send failed:", status ?? "network error");
+        const isNew = Date.now() - device.createdAt.getTime() < NEW_DEVICE_MS;
+        if ((status === 404 || status === 410) && !isNew) {
           await prisma.pushSubscription
             .deleteMany({ where: { id: device.id } })
             .catch(() => console.error("Push cleanup failed"));
-        } else {
-          // Status only: the raw error contains the device endpoint.
-          console.error("Push send failed:", status ?? "network error");
         }
         return false;
       }
@@ -95,6 +98,7 @@ export async function notifyBusiness(businessId: string, customerKey: string, pa
           endpoint: true,
           p256dh: true,
           auth: true,
+          createdAt: true,
           userId: true,
           user: { select: { role: true, approvalStatus: true } },
         },

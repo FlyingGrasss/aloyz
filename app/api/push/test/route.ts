@@ -3,6 +3,10 @@ import { prisma } from "@/lib/prisma";
 import { sendPush } from "@/lib/pushNotifications";
 
 export const runtime = "nodejs";
+export const maxDuration = 60;
+
+/** A device that has only just registered can be rejected for a few seconds. */
+const RETRY_DELAYS_MS = [0, 2000, 4000, 6000];
 
 /** Sends a test alert to the caller's own device only. */
 export async function POST(request: Request) {
@@ -14,20 +18,22 @@ export async function POST(request: Request) {
     typeof body?.endpoint === "string"
       ? await prisma.pushSubscription.findFirst({
           where: { endpoint: body.endpoint, userId: user.id },
-          select: { id: true, endpoint: true, p256dh: true, auth: true },
+          select: { id: true, endpoint: true, p256dh: true, auth: true, createdAt: true },
         })
       : null;
   if (!device) {
     return Response.json({ error: "Bu cihazda bildirimler açık değil." }, { status: 404 });
   }
 
-  const sent = await sendPush([device], {
+  const alert = {
     title: "Aloyz bildirimleri açık",
     body: "Yeni Instagram mesajlarını buradan göreceksiniz.",
     url: "/dashboard?view=messaging/instagram/list",
     tag: "aloyz-test",
-  });
-  return sent
-    ? Response.json({ ok: true })
-    : Response.json({ error: "Test bildirimi gönderilemedi." }, { status: 502 });
+  };
+  for (const delay of RETRY_DELAYS_MS) {
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (await sendPush([device], alert)) return Response.json({ ok: true });
+  }
+  return Response.json({ error: "Test bildirimi gönderilemedi. Biraz sonra tekrar deneyin." }, { status: 502 });
 }
