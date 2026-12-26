@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import {
   Alert,
-  FlatList,
   Modal,
   Pressable,
   ScrollView,
@@ -116,49 +115,37 @@ function AppointmentsContent() {
 
   return (
     <>
-      <FlatList
-        style={styles.list}
-        contentContainerStyle={styles.content}
-        data={filteredRows}
-        keyExtractor={(item) => item.id}
-        refreshing={false}
-        onRefresh={() => void refresh()}
-        ListHeaderComponent={
-          <View style={styles.headerContent}>
-            <PageHeader title="Randevular" subtitle={`${filteredRows.length} kayıt`} />
-            <Card style={styles.filterCard}>
-              <SelectField label="Kaynak" value={sourceFilter} options={sourceOptions} onChange={setSourceFilter} />
-              <SelectField label="Durum" value={statusFilter} options={statusOptions} onChange={setStatusFilter} />
-              <SelectField
-                label="Personel"
-                value={staffFilter}
-                options={[{ value: "all", label: "Tüm personel" }, ...business.staff.map((staff) => ({ value: staff.id, label: staff.name, subtitle: staff.role }))]}
-                onChange={setStaffFilter}
-              />
-            </Card>
-          </View>
-        }
-        ListEmptyComponent={<Card><Text style={uiStyles.body}>Randevu yok.</Text></Card>}
-        renderItem={({ item }) => (
-          <Card>
-            <View style={uiStyles.between}>
-              <View style={styles.grow}>
-                <Text style={styles.name}>{item.customerName}</Text>
-                <Text style={uiStyles.body}>{formatDate(item.date)} · {item.time}</Text>
-              </View>
-              <StatusPill label={item.kind === "appointment" ? appointmentStatusLabel(item.status as Appointment["status"]) : item.status} tone={item.kind === "appointment" ? statusTone(item.status as Appointment["status"]) : "neutral"} />
-            </View>
-            <Text style={uiStyles.body}>{item.phone} · {item.description}</Text>
-            <View style={styles.metaRow}><Text style={styles.meta}>{item.source}</Text>{staffName(item, business) ? <Text style={styles.meta}>{staffName(item, business)}</Text> : null}</View>
-            <View style={styles.actions}>
-              <Button variant="secondary" onPress={() => setSelectedRow(item)}>Detay</Button>
-              {item.kind === "appointment" && item.status === "REQUESTED" ? <ActionButton label="Onayla" icon={Check} onPress={() => void setStatus(item, "CONFIRMED")} disabled={savingId === item.id} /> : null}
-              {item.kind === "appointment" && item.status === "CONFIRMED" ? <ActionButton label="Tamamlandı" icon={Check} onPress={() => void setStatus(item, "COMPLETED")} disabled={savingId === item.id} /> : null}
-              {item.kind === "appointment" && item.status !== "CANCELED" ? <ActionButton label="İptal" icon={X} danger onPress={() => void setStatus(item, "CANCELED")} disabled={savingId === item.id} /> : null}
-            </View>
+      <ScrollView style={styles.list} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <View style={styles.headerContent}>
+          <PageHeader title="Randevular" subtitle={`${filteredRows.length} kayıt`} />
+          <Card style={styles.filterCard}>
+            <SelectField label="Kaynak" value={sourceFilter} options={sourceOptions} onChange={setSourceFilter} />
+            <SelectField label="Durum" value={statusFilter} options={statusOptions} onChange={setStatusFilter} />
+            <SelectField label="Personel" value={staffFilter} options={[{ value: "all", label: "Tüm personel" }, ...business.staff.map((staff) => ({ value: staff.id, label: staff.name, subtitle: staff.role }))]} onChange={setStaffFilter} />
           </Card>
-        )}
-      />
+        </View>
+        {filteredRows.length ? <Card style={styles.tableCard}>
+          <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.tableScroll}>
+            <View style={styles.table}>
+              <View style={styles.tableHeaderRow}><Text style={styles.dateColumn}>Tarih</Text><Text style={styles.customerColumn}>Müşteri</Text><Text style={styles.tableHeader}>Kaynak</Text><Text style={styles.tableHeader}>Hizmetler</Text><Text style={styles.tableHeader}>Personel</Text><Text style={styles.tableHeader}>Durum</Text><Text style={styles.actionColumn}>Aksiyon</Text></View>
+              {filteredRows.map((item) => <View key={item.id} style={styles.tableRow}>
+                <Text style={styles.dateColumn}>{formatDate(item.date)} {item.time}</Text>
+                <View style={styles.customerColumn}><Text style={styles.name} numberOfLines={1}>{item.customerName}</Text><Text style={styles.cellMuted} numberOfLines={1}>{item.phone}</Text></View>
+                <Text style={styles.cellMuted}>{item.source}</Text>
+                <Text style={styles.cellMuted} numberOfLines={1}>{item.description}</Text>
+                <Text style={styles.cellMuted} numberOfLines={1}>{staffName(item, business) || "-"}</Text>
+                <View style={styles.statusColumn}><StatusPill label={item.kind === "appointment" ? appointmentStatusLabel(item.status as Appointment["status"]) : item.status} tone={item.kind === "appointment" ? statusTone(item.status as Appointment["status"]) : "neutral"} /></View>
+                <View style={styles.actionColumn}>
+                  <Pressable accessibilityRole="button" onPress={() => setSelectedRow(item)} style={styles.detailAction}><Text style={styles.detailActionText}>Detay</Text></Pressable>
+                  {item.kind === "appointment" && item.status === "REQUESTED" ? <ActionButton label="Onayla" icon={Check} onPress={() => void setStatus(item, "CONFIRMED")} disabled={savingId === item.id} /> : null}
+                  {item.kind === "appointment" && item.status === "CONFIRMED" ? <ActionButton label="Tamamlandı" icon={Check} onPress={() => void setStatus(item, "COMPLETED")} disabled={savingId === item.id} /> : null}
+                  {item.kind === "appointment" && item.status !== "CANCELED" ? <ActionButton label="İptal" icon={X} danger onPress={() => void setStatus(item, "CANCELED")} disabled={savingId === item.id} /> : null}
+                </View>
+              </View>)}
+            </View>
+          </ScrollView>
+        </Card> : <Card><Text style={uiStyles.body}>Randevu yok.</Text></Card>}
+      </ScrollView>
       <AppointmentDetail row={selectedRow} business={business} onClose={() => setSelectedRow(null)} />
     </>
   );
@@ -230,15 +217,28 @@ const statusOptions: SelectOption[] = [
 
 const styles = StyleSheet.create({
   list: { flex: 1, backgroundColor: colors.background },
-  content: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
+  content: { paddingHorizontal: spacing.md, paddingTop: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.md },
   headerContent: { gap: spacing.lg },
   filterCard: { gap: spacing.md },
+  tableCard: { padding: 0, gap: 0, overflow: "hidden" },
+  tableScroll: { minWidth: "100%" },
+  table: { minWidth: 1160 },
+  tableHeaderRow: { minHeight: 34, flexDirection: "row", alignItems: "center", backgroundColor: colors.surfaceMuted, borderBottomWidth: 1, borderBottomColor: colors.border },
+  tableRow: { minHeight: 52, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.border },
+  tableHeader: { width: 128, paddingHorizontal: spacing.sm, color: colors.textMuted, fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
+  dateColumn: { width: 150, paddingHorizontal: spacing.sm, color: colors.text, fontSize: 12 },
+  customerColumn: { width: 180, paddingHorizontal: spacing.sm },
+  cellMuted: { width: 128, paddingHorizontal: spacing.sm, color: colors.textMuted, fontSize: 12 },
+  statusColumn: { width: 128, paddingHorizontal: spacing.sm },
+  actionColumn: { width: 190, paddingHorizontal: spacing.sm, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: spacing.xs },
+  detailAction: { minHeight: 32, justifyContent: "center", borderRadius: radii.sm, backgroundColor: colors.primarySoft, paddingHorizontal: spacing.sm },
+  detailActionText: { color: colors.primary, fontSize: 11, fontWeight: "800" },
   grow: { flex: 1 },
-  name: { color: colors.text, fontSize: 16, fontWeight: "800" },
+  name: { color: colors.text, fontSize: 13, fontWeight: "800" },
   metaRow: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
   meta: { color: colors.textMuted, fontSize: 12, fontWeight: "700" },
   actions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.sm },
-  action: { flexDirection: "row", alignItems: "center", gap: spacing.xs, borderRadius: radii.md, backgroundColor: colors.successSoft, paddingHorizontal: spacing.md, paddingVertical: 10 },
+  action: { flexDirection: "row", alignItems: "center", gap: spacing.xs, borderRadius: radii.sm, backgroundColor: colors.successSoft, paddingHorizontal: spacing.md, paddingVertical: 10 },
   actionDanger: { backgroundColor: colors.dangerSoft },
   actionText: { color: colors.success, fontSize: 13, fontWeight: "800" },
   actionTextDanger: { color: colors.danger },
@@ -246,7 +246,7 @@ const styles = StyleSheet.create({
   modal: { flex: 1, backgroundColor: colors.background },
   modalHeader: { minHeight: 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   modalTitle: { color: colors.text, fontSize: 20, fontWeight: "900" },
-  close: { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.surfaceMuted, alignItems: "center", justifyContent: "center" },
+  close: { width: 40, height: 40, borderRadius: radii.sm, backgroundColor: colors.surfaceMuted, alignItems: "center", justifyContent: "center" },
   detailContent: { padding: spacing.lg, gap: spacing.sm },
   detailRow: { minHeight: 52, flexDirection: "row", alignItems: "center", gap: spacing.md, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   detailLabel: { width: 92, color: colors.textMuted, fontSize: 13, fontWeight: "700" },

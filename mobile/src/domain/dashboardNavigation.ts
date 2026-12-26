@@ -19,6 +19,8 @@ export type DashboardFeatureId =
   | "other/payment/list"
   | "other/receivable/list"
   | "other/debt/list"
+  | "other/review/list"
+  | "other/call_log/list"
   | "subscription"
   | "invoice/list"
   | "setup/general"
@@ -76,6 +78,8 @@ export const dashboardFeatureGroups: DashboardFeatureGroup[] = [
       { id: "other/payment/list", label: "Tahsilatlar" },
       { id: "other/receivable/list", label: "Alacaklar" },
       { id: "other/debt/list", label: "Borçlar" },
+      { id: "other/review/list", label: "Değerlendirmeler" },
+      { id: "other/call_log/list", label: "Arama kayıtları" },
     ],
   },
   {

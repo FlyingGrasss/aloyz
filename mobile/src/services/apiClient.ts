@@ -15,6 +15,8 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+
 type JsonRequestOptions = Omit<RequestInit, "body"> & {
   body?: unknown;
   authenticated?: boolean;
@@ -36,7 +38,30 @@ async function request<T>(path: string, options: JsonRequestOptions = {}): Promi
     headers,
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   };
-  const response = await fetch(`${API_BASE_URL}${path}`, requestInit);
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let response: Response;
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      ...requestInit,
+      signal: controller.signal,
+    });
+  } catch (caught) {
+    if (caught instanceof Error && caught.name === "AbortError") {
+      throw new ApiError(
+        "İstek zaman aşımına uğradı. Lütfen bağlantınızı kontrol edip yeniden deneyin.",
+        408,
+        "REQUEST_TIMEOUT",
+      );
+    }
+    throw new ApiError(
+      "Sunucuya bağlanılamadı. Lütfen internet bağlantınızı kontrol edin.",
+      0,
+      "NETWORK_ERROR",
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
 
   if (response.status === 204) return undefined as T;
   const payload = (await response.json().catch(() => ({}))) as {
@@ -45,6 +70,7 @@ async function request<T>(path: string, options: JsonRequestOptions = {}): Promi
   } & T;
 
   if (!response.ok) {
+    if (response.status === 401) await sessionStorage.clearToken();
     throw new ApiError(payload.error || "İstek tamamlanamadı.", response.status, payload.code);
   }
   return payload;

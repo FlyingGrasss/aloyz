@@ -33,32 +33,47 @@ type Entity = Record<string, unknown> & { id?: string };
 type EntityManagerProps<T extends Entity> = {
   records: T[];
   fields: EntityField[];
+  columns?: Array<{ key: string; label: string; width?: number }>;
   emptyText?: string;
   createLabel: string;
   getTitle: (record: T) => string;
   getSubtitle?: (record: T) => string;
+  onRowPress?: (record: T) => void;
   onChange: (records: T[]) => Promise<void>;
   createDefaults?: Partial<T>;
   autoOpen?: boolean;
+  /** Optional customer creation support for fields that use a customer name. */
+  customerFieldKeys?: string[];
+  onCreateCustomer?: (customer: { name: string; phone: string; email: string }) => Promise<string>;
 };
 
 export function EntityManager<T extends Entity>({
   records,
   fields,
+  columns,
   emptyText = "Henüz kayıt bulunmuyor.",
   createLabel,
   getTitle,
   getSubtitle,
+  onRowPress,
   onChange,
   createDefaults,
   autoOpen = false,
+  customerFieldKeys = [],
+  onCreateCustomer,
 }: EntityManagerProps<T>) {
   const [editing, setEditing] = useState<T | null>(null);
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [saving, setSaving] = useState(false);
+  const [customerField, setCustomerField] = useState<string | null>(null);
+  const [newCustomerName, setNewCustomerName] = useState("");
+  const [newCustomerPhone, setNewCustomerPhone] = useState("");
+  const [newCustomerEmail, setNewCustomerEmail] = useState("");
+  const [creatingCustomer, setCreatingCustomer] = useState(false);
   const autoOpened = useRef(false);
   const modalVisible = creating || editing !== null;
+  const displayColumns: Array<{ key: string; label: string; width?: number }> = columns || fields.slice(0, 4).map((field) => ({ key: field.key, label: field.label }));
 
   useEffect(() => {
     if (!autoOpen) {
@@ -81,19 +96,61 @@ export function EntityManager<T extends Entity>({
     setDraft(initialDraft);
     setEditing(null);
     setCreating(true);
+    resetCustomerCreate();
   }
 
   function openEdit(record: T) {
     setDraft({ ...record });
     setEditing(record);
     setCreating(false);
+    resetCustomerCreate();
   }
 
   function close() {
-    if (saving) return;
+    if (saving || creatingCustomer) return;
     setCreating(false);
     setEditing(null);
     setDraft({});
+    resetCustomerCreate();
+  }
+
+  function resetCustomerCreate() {
+    setCustomerField(null);
+    setNewCustomerName("");
+    setNewCustomerPhone("");
+    setNewCustomerEmail("");
+    setCreatingCustomer(false);
+  }
+
+  function openCustomerCreate(fieldKey: string) {
+    setCustomerField(fieldKey);
+    setNewCustomerName(String(draft[fieldKey] || ""));
+    setNewCustomerPhone("");
+    setNewCustomerEmail("");
+  }
+
+  async function createCustomer() {
+    if (!onCreateCustomer || !customerField || !newCustomerName.trim()) {
+      Alert.alert("Eksik bilgi", "Müşteri adını girin.");
+      return;
+    }
+    setCreatingCustomer(true);
+    try {
+      const value = await onCreateCustomer({
+        name: newCustomerName.trim(),
+        phone: newCustomerPhone.trim(),
+        email: newCustomerEmail.trim(),
+      });
+      setDraft((current) => ({ ...current, [customerField]: value || newCustomerName.trim() }));
+      setCustomerField(null);
+      setNewCustomerName("");
+      setNewCustomerPhone("");
+      setNewCustomerEmail("");
+    } catch (caught) {
+      Alert.alert("Müşteri oluşturulamadı", caught instanceof Error ? caught.message : "Lütfen yeniden deneyin.");
+    } finally {
+      setCreatingCustomer(false);
+    }
   }
 
   async function submit() {
@@ -128,6 +185,7 @@ export function EntityManager<T extends Entity>({
     setCreating(false);
     setEditing(null);
     setDraft({});
+    resetCustomerCreate();
   }
 
   function remove(record: T) {
@@ -147,20 +205,32 @@ export function EntityManager<T extends Entity>({
     <>
       <Button icon={Plus} onPress={openCreate}>{createLabel}</Button>
       {!records.length ? <Card><Text style={uiStyles.body}>{emptyText}</Text></Card> : null}
-      {records.map((record, index) => (
-        <Card key={record.id || String(index)}>
-          <View style={uiStyles.between}>
-            <View style={styles.grow}>
-              <Text style={styles.title}>{getTitle(record)}</Text>
-              {getSubtitle ? <Text style={uiStyles.body}>{getSubtitle(record)}</Text> : null}
+      {records.length ? (
+        <Card style={styles.tableCard}>
+          <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.tableScroll}>
+            <View style={styles.table}>
+              <View style={styles.tableRowHeader}>
+                <Text style={[styles.tableHeader, styles.titleColumn]}>Kayıt</Text>
+                {displayColumns.map((column) => <Text key={column.key} style={[styles.tableHeader, column.width ? { width: column.width } : undefined]}>{column.label}</Text>)}
+                <Text style={[styles.tableHeader, styles.actionColumn]}>Aksiyon</Text>
+              </View>
+              {records.map((record, index) => (
+                <View key={record.id || String(index)} style={styles.tableRow}>
+                  <Pressable accessibilityRole="button" onPress={() => onRowPress ? onRowPress(record) : openEdit(record)} style={styles.titleColumn}>
+                    <Text style={styles.title} numberOfLines={1}>{getTitle(record)}</Text>
+                    {getSubtitle ? <Text style={styles.subtitle} numberOfLines={1}>{getSubtitle(record)}</Text> : null}
+                  </Pressable>
+                  {displayColumns.map((column) => <Text key={column.key} style={[styles.tableCell, column.width ? { width: column.width } : undefined]} numberOfLines={1}>{formatCellValue(record[column.key])}</Text>)}
+                  <View style={[styles.actions, styles.actionColumn]}>
+                    <IconButton label="Düzenle" onPress={() => openEdit(record)}><Pencil color={colors.primary} size={16} /></IconButton>
+                    <IconButton label="Sil" onPress={() => remove(record)}><Trash2 color={colors.danger} size={16} /></IconButton>
+                  </View>
+                </View>
+              ))}
             </View>
-            <View style={styles.actions}>
-              <IconButton label="Düzenle" onPress={() => openEdit(record)}><Pencil color={colors.primary} size={17} /></IconButton>
-              <IconButton label="Sil" onPress={() => remove(record)}><Trash2 color={colors.danger} size={17} /></IconButton>
-            </View>
-          </View>
+          </ScrollView>
         </Card>
-      ))}
+      ) : null}
 
       <Modal visible={modalVisible} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
         <SafeAreaView style={styles.modal} edges={["top", "bottom", "left", "right"]}>
@@ -180,14 +250,30 @@ export function EntityManager<T extends Entity>({
                   />
                 </View>
               ) : field.type === "select" ? (
-                <SelectField
-                  key={field.key}
-                  label={field.label}
-                  value={String(draft[field.key] ?? "")}
-                  options={field.options || []}
-                  onChange={(value) => setDraft((current) => ({ ...current, [field.key]: value }))}
-                  {...(field.placeholder ? { placeholder: field.placeholder } : {})}
-                />
+                <View key={field.key} style={styles.fieldGroup}>
+                  <SelectField
+                    label={field.label}
+                    value={String(draft[field.key] ?? "")}
+                    options={field.options || []}
+                    onChange={(value) => setDraft((current) => ({ ...current, [field.key]: value }))}
+                    {...(field.placeholder ? { placeholder: field.placeholder } : {})}
+                  />
+                  {onCreateCustomer && customerFieldKeys.includes(field.key) ? (
+                    <Button variant="secondary" onPress={() => openCustomerCreate(field.key)}>Yeni müşteri oluştur</Button>
+                  ) : null}
+                  {customerField === field.key ? (
+                    <Card style={styles.customerCard}>
+                      <Text style={styles.customerTitle}>Yeni müşteri</Text>
+                      <Field label="Müşteri adı" value={newCustomerName} onChangeText={setNewCustomerName} />
+                      <Field label="Telefon" value={newCustomerPhone} onChangeText={setNewCustomerPhone} keyboardType="phone-pad" />
+                      <Field label="E-posta" value={newCustomerEmail} onChangeText={setNewCustomerEmail} keyboardType="email-address" autoCapitalize="none" />
+                      <View style={styles.customerActions}>
+                        <Button loading={creatingCustomer} onPress={() => void createCustomer()}>Müşteriyi kaydet</Button>
+                        <Button variant="secondary" disabled={creatingCustomer} onPress={() => setCustomerField(null)}>Vazgeç</Button>
+                      </View>
+                    </Card>
+                  ) : null}
+                </View>
               ) : field.type === "multiselect" ? (
                 <MultiSelectField
                   key={field.key}
@@ -227,16 +313,38 @@ function createId() {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function formatCellValue(value: unknown) {
+  if (value === null || value === undefined || value === "") return "-";
+  if (typeof value === "boolean") return value ? "Evet" : "Hayır";
+  if (Array.isArray(value)) return value.join(", ") || "-";
+  if (typeof value === "object") return "-";
+  return String(value);
+}
+
 const styles = StyleSheet.create({
   grow: { flex: 1 },
-  title: { color: colors.text, fontSize: 16, fontWeight: "800" },
-  actions: { flexDirection: "row", gap: spacing.sm },
-  iconButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: radii.md, backgroundColor: colors.surfaceMuted },
+  tableCard: { padding: 0, gap: 0, overflow: "hidden" },
+  tableScroll: { minWidth: "100%" },
+  table: { minWidth: 760 },
+  tableRowHeader: { minHeight: 34, flexDirection: "row", alignItems: "center", backgroundColor: colors.surfaceMuted, borderBottomWidth: 1, borderBottomColor: colors.border },
+  tableRow: { minHeight: 38, flexDirection: "row", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.border },
+  tableHeader: { width: 120, paddingHorizontal: spacing.sm, color: colors.textMuted, fontSize: 10, fontWeight: "800", textTransform: "uppercase" },
+  tableCell: { width: 120, paddingHorizontal: spacing.sm, color: colors.textMuted, fontSize: 12 },
+  titleColumn: { width: 190, paddingHorizontal: spacing.sm },
+  actionColumn: { width: 92, paddingHorizontal: spacing.xs },
+  title: { color: colors.text, fontSize: 13, fontWeight: "800" },
+  subtitle: { color: colors.textMuted, fontSize: 11, marginTop: 2 },
+  actions: { flexDirection: "row", gap: spacing.xs },
+  iconButton: { width: 34, height: 34, alignItems: "center", justifyContent: "center", borderRadius: radii.sm, backgroundColor: colors.surfaceMuted },
   pressed: { opacity: 0.65 },
   modal: { flex: 1, backgroundColor: colors.background },
   modalHeader: { minHeight: 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   modalTitle: { color: colors.text, fontSize: 20, fontWeight: "900" },
   form: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
+  fieldGroup: { gap: spacing.sm },
+  customerCard: { gap: spacing.md, backgroundColor: colors.surfaceMuted },
+  customerTitle: { color: colors.text, fontSize: 15, fontWeight: "800" },
+  customerActions: { gap: spacing.sm },
   toggleRow: { minHeight: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: spacing.md, paddingHorizontal: spacing.md, borderRadius: radii.md, backgroundColor: colors.surface },
   toggleLabel: { color: colors.text, fontSize: 14, fontWeight: "700", flex: 1 },
 });

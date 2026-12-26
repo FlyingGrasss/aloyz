@@ -89,11 +89,11 @@ export default function BookingScreen() {
 
   return (
     <ScrollScreen>
-      <PageHeader title={data.business.name} subtitle={[data.business.type, data.business.district, data.business.city].filter(Boolean).join(" · ")} />
+      <PageHeader title={data.business.name} subtitle={[data.business.type, data.business.address, data.business.phone, data.business.district, data.business.city].filter(Boolean).join(" · ")} />
 
       <Text style={uiStyles.sectionTitle}>Hizmet seçin</Text>
       {data.business.services.map((item) => (
-        <Choice key={item.id} selected={serviceId === item.id} title={item.name} subtitle={`${item.duration || 30} dk`} onPress={() => void load({ serviceId: item.id, staffId: ANY_STAFF, date })} />
+        <Choice key={item.id} selected={serviceId === item.id} title={item.name} subtitle={`${item.duration || 30} dk · ${money(item.priceType === "range" ? item.minPrice : item.price)}`} onPress={() => void load({ serviceId: item.id, staffId: ANY_STAFF, date })} />
       ))}
 
       <Text style={uiStyles.sectionTitle}>Personel seçin</Text>
@@ -117,11 +117,14 @@ export default function BookingScreen() {
       <Field label="Ad soyad" value={customerName} onChangeText={setCustomerName} autoComplete="name" />
       <Field label="Telefon" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" />
       <Field label="Not" value={note} onChangeText={setNote} multiline placeholder="İsteğe bağlı" />
+      <Card><Text style={uiStyles.sectionTitle}>Randevu özeti</Text><Text style={uiStyles.body}>{data.business.services.find((item) => item.id === serviceId)?.name || "Hizmet seçilmedi"} · {date || "Tarih seçilmedi"} · {time || "Saat seçilmedi"}</Text>{data.business.hasCalendar ? <Text style={uiStyles.body}>Randevu sonrası Google Takvim bildirimi kullanılabilir.</Text> : null}</Card>
       {error ? <Text style={styles.error}>{error}</Text> : null}
       <Button icon={CalendarCheck} loading={saving} disabled={!data.slots.length} onPress={() => void submit()}>Randevu al</Button>
     </ScrollScreen>
   );
 }
+
+function money(value: number) { return new Intl.NumberFormat("tr-TR", { style: "currency", currency: "TRY" }).format(Number(value || 0)); }
 
 function Choice({ selected, title, subtitle, onPress }: { selected: boolean; title: string; subtitle: string; onPress: () => void }) {
   return (

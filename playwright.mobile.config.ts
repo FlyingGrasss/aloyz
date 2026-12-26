@@ -19,6 +19,7 @@ export default defineConfig({
         timeout: 120_000,
         env: {
           BROWSER: "none",
+          EXPO_OFFLINE: "1",
         },
       },
   use: {

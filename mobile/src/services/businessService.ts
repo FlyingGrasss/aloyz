@@ -27,4 +27,19 @@ export const businessService = {
       input,
     );
   },
+
+  inviteStaff(input: { email: string; role: "owner" | "employee" }) {
+    return apiClient.post<{ alreadyMember?: boolean; message?: string }>("/api/business/invites", input);
+  },
+
+  revokeStaffInvite(email: string) {
+    return apiClient.delete<{ ok?: boolean }>("/api/business/invites", { email });
+  },
+
+  acceptInvite(token: string) {
+    return apiClient.post<{
+      business: { id: string; name: string; slug: string };
+      redirectTo?: string;
+    }>("/api/invites/accept", { token });
+  },
 };

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
-import { Redirect } from "expo-router";
+import { Redirect, useLocalSearchParams, type Href } from "expo-router";
 import { LogIn } from "lucide-react-native";
 import { Button, Card, Field, ScrollScreen } from "@/components/ui";
 import { useAuth } from "@/providers/AuthProvider";
@@ -8,13 +8,19 @@ import { colors, spacing } from "@/theme/tokens";
 
 export default function LoginScreen() {
   const { status, signIn, signInWithPassword } = useAuth();
+  const params = useLocalSearchParams<{ inviteToken?: string | string[] }>();
+  const inviteToken = Array.isArray(params.inviteToken) ? params.inviteToken[0] : params.inviteToken;
   const [googleLoading, setGoogleLoading] = useState(false);
   const [passwordLoading, setPasswordLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  if (status === "authenticated") return <Redirect href="/(app)" />;
+  if (status === "authenticated") {
+    return inviteToken ? (
+      <Redirect href={{ pathname: "/invite/accept", params: { token: inviteToken } } as unknown as Href} />
+    ) : <Redirect href="/(app)" />;
+  }
 
   async function handleSignIn() {
     setGoogleLoading(true);
@@ -50,19 +56,19 @@ export default function LoginScreen() {
         <Image source={require("../../assets/logo.jpg")} style={styles.logo} accessibilityLabel="Aloyz" />
       </View>
       <Card style={styles.card}>
-        <Text style={styles.cardTitle}>Aloyz</Text>
-        <Text style={styles.copy}>
+        <Text className="font-sans" style={styles.cardTitle}>Aloyz</Text>
+        <Text className="font-sans" style={styles.copy}>
           Google hesabınızla veya yöneticinizin oluşturduğu şifreyle giriş yapın.
         </Text>
         <Field label="E-posta" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" autoComplete="email" />
         <Field label="Şifre" value={password} onChangeText={setPassword} secureTextEntry autoComplete="current-password" />
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+        {error ? <Text className="font-sans" style={styles.error}>{error}</Text> : null}
         <Button onPress={() => void handlePasswordSignIn()} loading={passwordLoading}>
           E-posta ile giriş yap
         </Button>
         <View style={styles.dividerRow}>
           <View style={styles.divider} />
-          <Text style={styles.dividerText}>veya</Text>
+          <Text className="font-sans" style={styles.dividerText}>veya</Text>
           <View style={styles.divider} />
         </View>
         <Button onPress={() => void handleSignIn()} loading={googleLoading} icon={LogIn} variant="secondary">

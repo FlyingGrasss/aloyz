@@ -26,6 +26,10 @@ export function SelectField({ label, value, options, onChange, placeholder = "Se
 
   function choose(next: string) {
     onChange(next);
+    close();
+  }
+
+  function close() {
     setOpen(false);
     setQuery("");
   }
@@ -45,11 +49,11 @@ export function SelectField({ label, value, options, onChange, placeholder = "Se
           <ChevronDown color={colors.textMuted} size={18} />
         </Pressable>
       </View>
-      <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={() => setOpen(false)}>
+      <Modal visible={open} animationType="slide" presentationStyle="pageSheet" onRequestClose={close}>
         <SafeAreaView style={styles.modal} edges={["top", "bottom", "left", "right"]}>
           <View style={styles.header}>
             <Text style={styles.title}>{label}</Text>
-            <Pressable accessibilityRole="button" accessibilityLabel="Kapat" onPress={() => setOpen(false)} style={styles.close}><X color={colors.text} size={22} /></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel="Kapat" onPress={close} style={styles.close}><X color={colors.text} size={22} /></Pressable>
           </View>
           <View style={styles.search}>
             <Search color={colors.textMuted} size={18} />
@@ -108,7 +112,7 @@ export function MultiSelectField({ label, values, options, onChange, placeholder
 const styles = StyleSheet.create({
   fieldGroup: { gap: spacing.sm },
   label: { color: colors.text, fontSize: 13, fontWeight: "700" },
-  control: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: radii.md, borderColor: colors.border, borderWidth: 1, backgroundColor: colors.surface, paddingHorizontal: spacing.md },
+  control: { minHeight: 48, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: radii.sm, borderColor: colors.border, borderWidth: 1, backgroundColor: colors.surface, paddingHorizontal: spacing.md },
   controlText: { flex: 1, color: colors.text, fontSize: 15 },
   placeholder: { color: colors.textMuted },
   pressed: { opacity: 0.72 },
@@ -116,13 +120,13 @@ const styles = StyleSheet.create({
   modal: { flex: 1, backgroundColor: colors.background },
   header: { minHeight: 64, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: spacing.lg, borderBottomColor: colors.border, borderBottomWidth: StyleSheet.hairlineWidth },
   title: { color: colors.text, fontSize: 20, fontWeight: "900" },
-  close: { width: 40, height: 40, borderRadius: radii.md, backgroundColor: colors.surfaceMuted, alignItems: "center", justifyContent: "center" },
-  done: { minHeight: 40, justifyContent: "center", borderRadius: radii.md, backgroundColor: colors.primarySoft, paddingHorizontal: spacing.md },
+  close: { width: 40, height: 40, borderRadius: radii.sm, backgroundColor: colors.surfaceMuted, alignItems: "center", justifyContent: "center" },
+  done: { minHeight: 40, justifyContent: "center", borderRadius: radii.sm, backgroundColor: colors.primarySoft, paddingHorizontal: spacing.md },
   doneText: { color: colors.primary, fontSize: 14, fontWeight: "800" },
-  search: { margin: spacing.lg, minHeight: 48, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: radii.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing.md },
+  search: { marginHorizontal: spacing.md, marginTop: spacing.lg, marginBottom: spacing.md, minHeight: 48, flexDirection: "row", alignItems: "center", gap: spacing.sm, borderRadius: radii.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface, paddingHorizontal: spacing.md },
   searchInput: { flex: 1, color: colors.text, fontSize: 15 },
-  list: { paddingHorizontal: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.sm },
-  option: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: radii.md, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
+  list: { paddingHorizontal: spacing.md, paddingBottom: spacing.xxl, gap: spacing.sm },
+  option: { minHeight: 56, flexDirection: "row", alignItems: "center", gap: spacing.md, borderRadius: radii.sm, backgroundColor: colors.surface, paddingHorizontal: spacing.md, paddingVertical: spacing.sm },
   optionCopy: { flex: 1, gap: 2 },
   optionLabel: { color: colors.text, fontSize: 15, fontWeight: "800" },
   optionSubtitle: { color: colors.textMuted, fontSize: 12 },

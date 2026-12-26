@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
@@ -27,19 +28,25 @@ export function BusinessProvider({ children }: PropsWithChildren) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [errorCode, setErrorCode] = useState<string | null>(null);
+  const refreshSequence = useRef(0);
 
   const refresh = useCallback(async () => {
+    const sequence = ++refreshSequence.current;
     setLoading(true);
     setError(null);
     setErrorCode(null);
     try {
-      setBusiness(await businessService.getCurrent());
+      const nextBusiness = await businessService.getCurrent();
+      if (sequence !== refreshSequence.current) return;
+      setBusiness(nextBusiness);
     } catch (caught) {
-      setBusiness(null);
+      if (sequence !== refreshSequence.current) return;
+      const transient = caught instanceof ApiError && (caught.status === 0 || caught.status === 408 || caught.status >= 500);
+      if (!transient) setBusiness(null);
       setError(caught instanceof Error ? caught.message : "İşletme bilgileri alınamadı.");
       setErrorCode(caught instanceof ApiError ? caught.code ?? null : null);
     } finally {
-      setLoading(false);
+      if (sequence === refreshSequence.current) setLoading(false);
     }
   }, []);
 

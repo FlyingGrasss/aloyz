@@ -15,7 +15,7 @@ type AuthStatus = "initializing" | "authenticated" | "guest";
 type AuthContextValue = {
   status: AuthStatus;
   user: SessionUser | null;
-  signIn: () => Promise<void>;
+  signIn: (returnTo?: string) => Promise<void>;
   signInWithPassword: (email: string, password: string) => Promise<void>;
   completeSignIn: (code: string) => Promise<void>;
   signOut: () => Promise<void>;
@@ -30,17 +30,24 @@ export function AuthProvider({ children }: PropsWithChildren) {
 
   const restore = useCallback(async () => {
     setStatus("initializing");
-    const restoredUser = await authService.restoreSession();
-    setUser(restoredUser);
-    setStatus(restoredUser ? "authenticated" : "guest");
+    try {
+      const restoredUser = await authService.restoreSession();
+      setUser(restoredUser);
+      setStatus(restoredUser ? "authenticated" : "guest");
+    } catch {
+      // A storage or native-auth failure should not leave the app stuck on
+      // the loading screen. The user can retry from the login screen.
+      setUser(null);
+      setStatus("guest");
+    }
   }, []);
 
   useEffect(() => {
     void restore();
   }, [restore]);
 
-  const signIn = useCallback(async () => {
-    const nextUser = await authService.signInWithGoogle();
+  const signIn = useCallback(async (returnTo?: string) => {
+    const nextUser = await authService.signInWithGoogle(returnTo);
     setUser(nextUser);
     setStatus("authenticated");
   }, []);

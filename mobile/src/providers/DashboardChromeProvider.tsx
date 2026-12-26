@@ -2,6 +2,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useMemo,
   useState,
   type PropsWithChildren,
@@ -36,6 +37,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  type TextInputProps,
   useWindowDimensions,
   View,
 } from "react-native";
@@ -45,9 +47,13 @@ import {
   encodeFeatureId,
   type DashboardFeatureId,
 } from "@/domain/dashboardNavigation";
+import { istanbulDate } from "@/domain/format";
 import { useAuth } from "@/providers/AuthProvider";
 import { useBusiness } from "@/providers/BusinessProvider";
 import { colors, spacing } from "@/theme/tokens";
+import { preferencesStorage, type AppPreferences } from "@/storage/preferencesStorage";
+import { apiClient } from "@/services/apiClient";
+import { Button } from "@/components/ui";
 
 type ChromeContextValue = {
   drawerOpen: boolean;
@@ -61,7 +67,14 @@ type ChromeContextValue = {
   closeProfile: () => void;
   searchTerm: string;
   setSearchTerm: (value: string) => void;
+  dateOpen: boolean;
+  openDatePicker: () => void;
+  closeDatePicker: () => void;
+  selectedDate: string;
+  setSelectedDate: (value: string) => void;
 };
+
+type UtilityModalType = "theme" | "language" | "password" | null;
 
 const ChromeContext = createContext<ChromeContextValue | null>(null);
 
@@ -73,6 +86,9 @@ export function DashboardChromeProvider({ children }: PropsWithChildren) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [utilityModal, setUtilityModal] = useState<UtilityModalType>(null);
+  const [dateOpen, setDateOpen] = useState(false);
+  const [selectedDate, setSelectedDate] = useState(today());
   const [searchTerm, setSearchTerm] = useState("");
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
 
@@ -80,6 +96,8 @@ export function DashboardChromeProvider({ children }: PropsWithChildren) {
     setDrawerOpen(false);
     setQuickCreateOpen(false);
     setProfileOpen(false);
+    setUtilityModal(null);
+    setDateOpen(false);
     if (id === "dashboard") {
       router.replace("/(app)" as Href);
     } else if (id === "booking/list") {
@@ -107,15 +125,20 @@ export function DashboardChromeProvider({ children }: PropsWithChildren) {
     closeProfile: () => setProfileOpen(false),
     searchTerm,
     setSearchTerm,
-  }), [drawerOpen, profileOpen, quickCreateOpen, searchTerm]);
+    dateOpen,
+    openDatePicker: () => setDateOpen(true),
+    closeDatePicker: () => setDateOpen(false),
+    selectedDate,
+    setSelectedDate,
+  }), [dateOpen, drawerOpen, profileOpen, quickCreateOpen, searchTerm, selectedDate]);
 
   const canManageSetup = business?.currentMembershipRole === "owner" || user?.role === "admin";
 
   return (
     <ChromeContext.Provider value={contextValue}>
-      <View style={styles.root}>
+      <View className="flex-1 bg-dashboard-bg" style={styles.root}>
         <DashboardTopbar />
-        <View style={styles.content}>{children}</View>
+        <View className="flex-1" style={styles.content}>{children}</View>
       </View>
       <Modal visible={drawerOpen} animationType="slide" transparent onRequestClose={() => setDrawerOpen(false)}>
         <View style={styles.modalRoot}>
@@ -185,13 +208,127 @@ export function DashboardChromeProvider({ children }: PropsWithChildren) {
             </View>
             <ProfileItem label="Abonelik" onPress={() => goTo("subscription")} />
             <ProfileItem label="Faturalar" onPress={() => goTo("invoice/list")} />
+            <ProfileItem label="Dil değiştir" onPress={() => { setProfileOpen(false); setUtilityModal("language"); }} />
+            <ProfileItem label="Tema ayarları" onPress={() => { setProfileOpen(false); setUtilityModal("theme"); }} />
+            <ProfileItem label="Şifre değiştir" onPress={() => { setProfileOpen(false); setUtilityModal("password"); }} />
             {canManageSetup ? <ProfileItem label="Kurulum" onPress={() => goTo("setup/general")} /> : null}
             <Pressable style={styles.profileSignOut} onPress={() => void signOut()}><LogOut size={17} color={colors.danger} /><Text style={styles.profileSignOutText}>Çıkış</Text></Pressable>
           </SafeAreaView>
         </View>
       </Modal>
+      <UtilityModal type={utilityModal} onClose={() => setUtilityModal(null)} />
+      <Modal visible={dateOpen} animationType="fade" transparent onRequestClose={() => setDateOpen(false)}>
+        <View style={styles.createModalRoot}>
+          <Pressable style={styles.scrim} onPress={() => setDateOpen(false)} />
+          <SafeAreaView style={styles.datePanel} edges={["bottom"]}>
+            <View style={styles.createHeader}>
+              <Text style={styles.createTitle}>Takvim tarihi</Text>
+              <Pressable accessibilityLabel="Tarih menüsünü kapat" onPress={() => setDateOpen(false)}><X size={20} color={colors.text} /></Pressable>
+            </View>
+            <TextInput value={selectedDate} onChangeText={setSelectedDate} placeholder="YYYY-AA-GG" placeholderTextColor={colors.textMuted} style={styles.dateInput} autoCapitalize="none" />
+            <View style={styles.dateActions}>
+              <Pressable style={styles.dateAction} onPress={() => setSelectedDate(today())}><Text style={styles.dateActionText}>Bugün</Text></Pressable>
+              <Pressable style={[styles.dateAction, styles.dateActionPrimary]} onPress={() => { setDateOpen(false); router.push(`/feature/calendar?date=${encodeURIComponent(selectedDate)}` as Href); }}><Text style={styles.dateActionPrimaryText}>Takvimi aç</Text></Pressable>
+            </View>
+          </SafeAreaView>
+        </View>
+      </Modal>
     </ChromeContext.Provider>
   );
+}
+
+function UtilityModal({ type, onClose }: { type: UtilityModalType; onClose: () => void }) {
+  const [preferences, setPreferences] = useState<AppPreferences>({ language: "tr", colorScheme: "system" });
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [repeatPassword, setRepeatPassword] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!type) return;
+    setMessage(null);
+    void preferencesStorage.get().then(setPreferences).catch(() => {
+      // Keep the in-memory defaults when native storage is unavailable.
+    });
+  }, [type]);
+
+  async function savePreferences(next: AppPreferences) {
+    setPreferences(next);
+    try {
+      await preferencesStorage.set(next);
+    } catch {
+      setMessage("Tercih kaydedilemedi. Lütfen daha sonra tekrar deneyin.");
+    }
+  }
+
+  async function changePassword() {
+    if (!currentPassword || !newPassword || !repeatPassword) {
+      setMessage("Tüm şifre alanlarını doldurun.");
+      return;
+    }
+    if (newPassword !== repeatPassword) {
+      setMessage("Yeni şifreler eşleşmiyor.");
+      return;
+    }
+    if (newPassword.length < 8) {
+      setMessage("Yeni şifre en az 8 karakter olmalı.");
+      return;
+    }
+    setSaving(true);
+    setMessage(null);
+    try {
+      await apiClient.patch<{ success: boolean }>("/api/auth/password", { currentPassword, newPassword });
+      setMessage("Şifre güncellendi.");
+      setCurrentPassword("");
+      setNewPassword("");
+      setRepeatPassword("");
+    } catch (caught) {
+      setMessage(caught instanceof Error ? caught.message : "Şifre değiştirilemedi.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal visible={Boolean(type)} animationType="fade" transparent onRequestClose={onClose}>
+      <View style={styles.createModalRoot}>
+        <Pressable style={styles.scrim} onPress={onClose} />
+        <SafeAreaView style={styles.utilityPanel} edges={["bottom", "top"]}>
+          <View style={styles.createHeader}>
+            <Text style={styles.createTitle}>{type === "theme" ? "Tema ayarları" : type === "language" ? "Dil değiştir" : "Şifre değiştir"}</Text>
+            <Pressable accessibilityLabel="Ayarları kapat" onPress={onClose}><X size={20} color={colors.text} /></Pressable>
+          </View>
+          {type === "theme" ? (
+            <View style={styles.utilityOptions}>
+              <ProfileItem label="Sistem temasını kullan" onPress={() => void savePreferences({ ...preferences, colorScheme: "system" })} />
+              <ProfileItem label="Açık tema" onPress={() => void savePreferences({ ...preferences, colorScheme: "light" })} />
+              <ProfileItem label="Koyu tema" onPress={() => void savePreferences({ ...preferences, colorScheme: "dark" })} />
+              <Text style={styles.utilityHint}>Tema tercihi kaydedildi. Native renk tokenları sonraki açılışta uygulanır.</Text>
+            </View>
+          ) : type === "language" ? (
+            <View style={styles.utilityOptions}>
+              <ProfileItem label="Türkçe" onPress={() => void savePreferences({ ...preferences, language: "tr" })} />
+              <ProfileItem label="English" onPress={() => void savePreferences({ ...preferences, language: "en" })} />
+              <Text style={styles.utilityHint}>Dil tercihi kaydedildi. Dashboard copy’si şu anda Türkçe tutuluyor.</Text>
+            </View>
+          ) : (
+            <View style={styles.utilityForm}>
+              <UtilityField label="Mevcut şifre" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry />
+              <UtilityField label="Yeni şifre" value={newPassword} onChangeText={setNewPassword} secureTextEntry />
+              <UtilityField label="Yeni şifre tekrar" value={repeatPassword} onChangeText={setRepeatPassword} secureTextEntry />
+              {message ? <Text style={styles.utilityMessage}>{message}</Text> : null}
+              <Button loading={saving} onPress={() => void changePassword()}>Şifreyi güncelle</Button>
+            </View>
+          )}
+        </SafeAreaView>
+      </View>
+    </Modal>
+  );
+}
+
+function UtilityField({ label, ...props }: TextInputProps & { label: string }) {
+  return <View style={styles.utilityField}><Text style={styles.utilityLabel}>{label}</Text><TextInput {...props} style={styles.utilityInput} placeholderTextColor={colors.textMuted} /></View>;
 }
 
 export function useDashboardChrome() {
@@ -207,27 +344,32 @@ export function useOptionalDashboardChrome() {
 export function DashboardTopbar() {
   const router = useRouter();
   const { user } = useAuth();
-  const { openDrawer, openProfile, openQuickCreate, searchTerm, setSearchTerm } = useDashboardChrome();
+  const { business } = useBusiness();
+  const { openDrawer, openProfile, openQuickCreate, openDatePicker, searchTerm, setSearchTerm } = useDashboardChrome();
   const { width } = useWindowDimensions();
-  const showSearch = width >= 560;
+  // Match the dashboard's Tailwind `sm:` breakpoint. The web header search is
+  // hidden below 640px, while the page content keeps its 12px mobile gutter.
+  const showSearch = width >= 640;
+  const canManageSetup = business?.currentMembershipRole === "owner" || user?.role === "admin";
   return (
-    <SafeAreaView style={styles.topbarSafe} edges={["top"]}>
-      <View style={styles.topbar}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Menüyü aç" onPress={openDrawer} style={styles.menuButton}>
+    <SafeAreaView className="border-b border-dashboard-border bg-dashboard-panel" style={styles.topbarSafe} edges={["top"]}>
+      <View className="min-h-[64px] flex-row items-center gap-2 px-3" style={styles.topbar}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Menüyü aç" onPress={openDrawer} className="h-[38px] flex-row items-center gap-[6px] rounded-dashboard border border-dashboard-border bg-dashboard-panel px-2" style={styles.menuButton}>
           <Menu size={17} color={colors.text} />
-          {width >= 390 ? <Text style={styles.menuText}>Menü</Text> : null}
+          {width >= 390 ? <Text className="font-sans" style={styles.menuText}>Menü</Text> : null}
         </Pressable>
         {showSearch ? (
-          <View style={styles.searchBox}>
+          <View className="h-[38px] min-w-[100px] max-w-[420px] flex-1 flex-row items-center gap-1 rounded-dashboard border border-dashboard-border bg-dashboard-muted px-2" style={styles.searchBox}>
             <Search size={17} color="#94A3B8" />
-            <TextInput value={searchTerm} onChangeText={setSearchTerm} onSubmitEditing={() => router.push("/(app)/customers" as Href)} placeholder="Müşteri ara..." placeholderTextColor="#94A3B8" style={styles.searchInput} returnKeyType="search" />
+            <TextInput className="font-sans flex-1 text-[13px] text-dashboard-text" value={searchTerm} onChangeText={setSearchTerm} onSubmitEditing={() => router.push("/(app)/customers" as Href)} placeholder="Müşteri ara..." placeholderTextColor="#94A3B8" style={styles.searchInput} returnKeyType="search" />
           </View>
         ) : null}
-        <View style={styles.topbarActions}>
-          <Pressable accessibilityLabel="Takvim tarihi" style={styles.iconButton} onPress={() => router.push("/feature/calendar" as Href)}><CalendarDays size={19} color={colors.textMuted} /></Pressable>
-          <Pressable accessibilityLabel="Yeni oluştur" style={styles.createButton} onPress={openQuickCreate}><Plus size={20} color={colors.white} /></Pressable>
-          <Pressable accessibilityLabel="Profil menüsü" style={styles.profileButton} onPress={openProfile}>
-            {user?.image ? <Image source={{ uri: user.image }} style={styles.avatar} /> : <UserCircle size={27} color={colors.textMuted} />}
+        <View className="ml-auto flex-row items-center gap-1" style={styles.topbarActions}>
+          <Pressable accessibilityLabel="Takvim tarihi" className="h-[38px] w-[38px] items-center justify-center rounded-dashboard" style={styles.iconButton} onPress={openDatePicker}><CalendarDays size={19} color={colors.textMuted} /></Pressable>
+          <Pressable accessibilityLabel="Yeni oluştur" className="h-[38px] w-[38px] items-center justify-center rounded-dashboard bg-slate-900" style={styles.createButton} onPress={openQuickCreate}><Plus size={24} color={colors.white} /></Pressable>
+          {canManageSetup ? <Pressable accessibilityRole="button" accessibilityLabel="Ayarlar" className="h-[38px] w-[38px] items-center justify-center rounded-dashboard" style={styles.iconButton} onPress={() => router.push("/feature/setup--connections" as Href)}><Settings size={20} color={colors.textMuted} /></Pressable> : null}
+          <Pressable accessibilityLabel="Profil menüsü" className="h-[48px] w-[38px] items-center justify-center rounded-dashboard" style={styles.profileButton} onPress={openProfile}>
+            {user?.image ? <Image source={{ uri: user.image }} style={styles.avatar} /> : <UserCircle size={40} color={colors.textMuted} />}
           </Pressable>
         </View>
       </View>
@@ -332,7 +474,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.background },
   content: { flex: 1 },
   topbarSafe: { backgroundColor: colors.surface, borderBottomColor: colors.border, borderBottomWidth: 1 },
-  topbar: { minHeight: 56, paddingHorizontal: spacing.md, flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  topbar: { minHeight: 64, paddingHorizontal: spacing.md, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   menuButton: { height: 38, paddingHorizontal: spacing.sm, borderRadius: 8, borderWidth: 1, borderColor: colors.border, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: colors.surface },
   menuText: { color: colors.text, fontSize: 13, fontWeight: "700" },
   searchBox: { flex: 1, minWidth: 100, maxWidth: 420, height: 38, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted, paddingHorizontal: spacing.sm, flexDirection: "row", alignItems: "center", gap: spacing.xs },
@@ -340,8 +482,8 @@ const styles = StyleSheet.create({
   topbarActions: { marginLeft: "auto", flexDirection: "row", alignItems: "center", gap: spacing.xs },
   iconButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 8 },
   createButton: { width: 38, height: 38, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: "#0F172A" },
-  profileButton: { width: 38, height: 38, alignItems: "center", justifyContent: "center", borderRadius: 8 },
-  avatar: { width: 28, height: 28, borderRadius: 14 },
+  profileButton: { width: 38, height: 48, alignItems: "center", justifyContent: "center", borderRadius: 8 },
+  avatar: { width: 38, height: 38, borderRadius: 19 },
   modalRoot: { flex: 1, flexDirection: "row" },
   createModalRoot: { flex: 1, alignItems: "center", justifyContent: "center" },
   scrim: { ...StyleSheet.absoluteFillObject, backgroundColor: "rgba(2,6,23,0.48)" },
@@ -371,6 +513,7 @@ const styles = StyleSheet.create({
   createPanel: { width: "92%", maxWidth: 420, borderRadius: 12, padding: spacing.md, backgroundColor: colors.surface, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 16, elevation: 8 },
   createPanelCompact: { width: "94%" },
   profilePanel: { width: "92%", maxWidth: 360, borderRadius: 12, padding: spacing.md, backgroundColor: colors.surface, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 16, elevation: 8 },
+  datePanel: { width: "92%", maxWidth: 360, borderRadius: 12, padding: spacing.md, backgroundColor: colors.surface, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 16, elevation: 8 },
   createHeader: { minHeight: 40, flexDirection: "row", alignItems: "center", justifyContent: "space-between", borderBottomWidth: 1, borderBottomColor: colors.border, marginBottom: spacing.xs },
   createTitle: { color: colors.text, fontSize: 17, fontWeight: "800" },
   createItem: { minHeight: 44, borderRadius: 8, paddingHorizontal: spacing.sm, flexDirection: "row", alignItems: "center", gap: spacing.sm },
@@ -379,4 +522,22 @@ const styles = StyleSheet.create({
   profileItem: { minHeight: 46, borderRadius: 8, paddingHorizontal: spacing.sm, flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
   profileSignOut: { minHeight: 46, marginTop: spacing.sm, borderTopWidth: 1, borderTopColor: colors.border, paddingHorizontal: spacing.sm, flexDirection: "row", alignItems: "center", gap: spacing.sm },
   profileSignOutText: { color: colors.danger, fontSize: 14, fontWeight: "700" },
+  utilityPanel: { width: "92%", maxWidth: 420, borderRadius: 12, padding: spacing.md, backgroundColor: colors.surface, shadowColor: "#000", shadowOpacity: 0.2, shadowRadius: 16, elevation: 8 },
+  utilityOptions: { gap: spacing.xs },
+  utilityForm: { gap: spacing.md },
+  utilityField: { gap: spacing.xs },
+  utilityLabel: { color: colors.text, fontSize: 13, fontWeight: "700" },
+  utilityInput: { minHeight: 48, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted, color: colors.text, paddingHorizontal: spacing.md, fontSize: 15 },
+  utilityMessage: { color: colors.textMuted, fontSize: 13, fontWeight: "600" },
+  utilityHint: { color: colors.textMuted, fontSize: 12, lineHeight: 18, paddingHorizontal: spacing.sm },
+  dateInput: { minHeight: 48, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted, color: colors.text, paddingHorizontal: spacing.md, fontSize: 15 },
+  dateActions: { flexDirection: "row", gap: spacing.sm, marginTop: spacing.sm },
+  dateAction: { minHeight: 44, flex: 1, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: colors.surfaceMuted },
+  dateActionPrimary: { backgroundColor: colors.primary },
+  dateActionText: { color: colors.text, fontWeight: "800" },
+  dateActionPrimaryText: { color: colors.white, fontWeight: "800" },
 });
+
+function today() {
+  return istanbulDate();
+}

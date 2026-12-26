@@ -125,6 +125,8 @@ export type ExpenseItem = { id: string; date: string; category: string; title: s
 export type PaymentItem = { id: string; date: string; customerId?: string; customerName: string; amount: number; method: string; source: string; notes: string; createdAt: string };
 export type LedgerItem = { id: string; date: string; customerId?: string; personName: string; amount: number; paidAmount: number; description: string; status: string; reminderSentAt?: string; createdAt: string };
 export type CommissionItem = { id: string; date: string; staffId: string; source: string; amount: number; status: string };
+export type ReviewItem = { id: string; date: string; customerId?: string; customerName: string; rating: number; channel: string; comment: string; status: string };
+export type CallLogItem = { id: string; date: string; customerId?: string; customerName: string; phone: string; direction: string; result: string; notes: string };
 export type SpecialWorkingHourItem = { id: string; valid_from: string; valid_until: string; working_hours: Record<string, string>; staffIds: string[]; title?: string; date?: string; open?: boolean; start?: string; end?: string };
 export type ClientTagItem = { id: string; name: string; color: string; discountRate: number };
 
@@ -138,6 +140,8 @@ export type PromotionsSettings = Record<string, unknown> & {
   receivables?: LedgerItem[];
   debts?: LedgerItem[];
   commissions?: CommissionItem[];
+  reviews?: ReviewItem[];
+  callLogs?: CallLogItem[];
   specialWorkingHours?: SpecialWorkingHourItem[];
   tags?: ClientTagItem[];
 };

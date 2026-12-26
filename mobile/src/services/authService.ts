@@ -58,7 +58,7 @@ export const authService = {
     }
   },
 
-  async signInWithGoogle() {
+  async signInWithGoogle(returnTo?: string) {
     const nativeGoogle = getNativeGoogleModule();
     const webClientId = process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim();
     if (nativeGoogle && webClientId) {
@@ -77,7 +77,10 @@ export const authService = {
       return response.user;
     }
 
-    const redirectUri = Linking.createURL("auth/callback");
+    const redirectUri = Linking.createURL(
+      "auth/callback",
+      returnTo ? { queryParams: { returnTo } } : undefined,
+    );
     const callbackPath = `/mobile/auth/callback?redirectUri=${encodeURIComponent(redirectUri)}`;
     const loginUrl = `${API_BASE_URL}/login?callbackUrl=${encodeURIComponent(callbackPath)}`;
     const result = await WebBrowser.openAuthSessionAsync(loginUrl, redirectUri);

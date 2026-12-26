@@ -18,20 +18,22 @@ import type { LucideIcon } from "lucide-react-native";
 import { useOptionalDashboardChrome } from "@/providers/DashboardChromeProvider";
 import { colors, radii, spacing } from "@/theme/tokens";
 
-export function Screen({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
+export function Screen({ children, style, className }: PropsWithChildren<{ style?: ViewStyle; className?: string }>) {
   const chrome = useOptionalDashboardChrome();
-  return <SafeAreaView style={[styles.screen, style]} edges={chrome ? ["left", "right"] : ["top", "left", "right"]}>{children}</SafeAreaView>;
+  return <SafeAreaView className={className ? `flex-1 bg-dashboard-bg ${className}` : "flex-1 bg-dashboard-bg"} style={[styles.screen, style]} edges={chrome ? ["left", "right"] : ["top", "left", "right"]}>{children}</SafeAreaView>;
 }
 
-export function ScrollScreen({ children, style }: PropsWithChildren<{ style?: ViewStyle }>) {
+export function ScrollScreen({ children, style, className }: PropsWithChildren<{ style?: ViewStyle; className?: string }>) {
   const chrome = useOptionalDashboardChrome();
   return (
-    <SafeAreaView style={[styles.screen, style]} edges={chrome ? ["left", "right"] : ["top", "left", "right"]}>
+    <SafeAreaView className={className ? `flex-1 bg-dashboard-bg ${className}` : "flex-1 bg-dashboard-bg"} style={[styles.screen, style]} edges={chrome ? ["left", "right"] : ["top", "left", "right"]}>
       <KeyboardAvoidingView
+        className="flex-1"
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
+          className="flex-1"
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
@@ -42,17 +44,17 @@ export function ScrollScreen({ children, style }: PropsWithChildren<{ style?: Vi
   );
 }
 
-export function PageHeader({ title, subtitle, dark = false }: { title: string; subtitle?: string; dark?: boolean }) {
+export function PageHeader({ title, subtitle, dark = false, className }: { title: string; subtitle?: string; dark?: boolean; className?: string }) {
   return (
-    <View style={styles.header}>
-      <Text style={[styles.title, dark && styles.darkTitle]} numberOfLines={1}>{title}</Text>
-      {subtitle ? <Text style={[styles.subtitle, dark && styles.darkSubtitle]}>{subtitle}</Text> : null}
+    <View className={className ? `gap-1 mb-1 ${className}` : "gap-1 mb-1"} style={styles.header}>
+      <Text className={dark ? "font-sans text-[22px] font-bold tracking-[-0.25px] text-white" : "font-sans text-[22px] font-bold tracking-[-0.25px] text-dashboard-text"} style={[styles.title, dark && styles.darkTitle]} numberOfLines={1}>{title}</Text>
+      {subtitle ? <Text className={dark ? "font-sans text-sm leading-[21px] text-slate-300" : "font-sans text-sm leading-[21px] text-dashboard-textMuted"} style={[styles.subtitle, dark && styles.darkSubtitle]}>{subtitle}</Text> : null}
     </View>
   );
 }
 
-export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
-  return <View style={[styles.card, style]}>{children}</View>;
+export function Card({ children, style, className }: PropsWithChildren<{ style?: StyleProp<ViewStyle>; className?: string }>) {
+  return <View className={className ? `gap-3 rounded-dashboard border border-dashboard-border bg-dashboard-panel p-4 shadow-dashboard ${className}` : "gap-3 rounded-dashboard border border-dashboard-border bg-dashboard-panel p-4 shadow-dashboard"} style={[styles.card, style]}>{children}</View>;
 }
 
 type ButtonProps = PropsWithChildren<{
@@ -77,6 +79,13 @@ export function Button({
       accessibilityRole="button"
       disabled={inactive}
       onPress={onPress}
+      className={[
+        "min-h-[48px] flex-row items-center justify-center gap-2 rounded-dashboard px-4",
+        variant === "primary" && "bg-dashboard-primary",
+        variant === "secondary" && "bg-dashboard-primarySoft",
+        variant === "danger" && "bg-dashboard-danger",
+        inactive && "opacity-50",
+      ].filter(Boolean).join(" ")}
       style={({ pressed }) => [
         styles.button,
         variant === "secondary" && styles.buttonSecondary,
@@ -96,6 +105,7 @@ export function Button({
             />
           ) : null}
           <Text
+            className={variant === "secondary" ? "font-sans text-[15px] font-bold text-dashboard-primary" : "font-sans text-[15px] font-bold text-white"}
             style={[
               styles.buttonText,
               variant === "secondary" && styles.buttonTextSecondary,
@@ -116,9 +126,10 @@ export function Field({
 }: TextInputProps & { label: string }) {
   return (
     <View style={styles.fieldGroup}>
-      <Text style={styles.label}>{label}</Text>
+      <Text className="font-sans text-[13px] font-bold text-dashboard-text" style={styles.label}>{label}</Text>
       <TextInput
         {...props}
+        className={multiline ? "font-sans min-h-[96px] max-h-[180px] rounded-dashboard border border-slate-300 bg-dashboard-panel px-3 py-2 text-[15px] text-dashboard-text" : "font-sans min-h-[48px] rounded-dashboard border border-slate-300 bg-dashboard-panel px-3 py-2 text-[15px] text-dashboard-text"}
         multiline={multiline}
         placeholderTextColor={colors.textMuted}
         style={[styles.input, multiline && styles.multilineInput, props.style]}
@@ -131,7 +142,7 @@ export function LoadingState({ label = "Yükleniyor..." }: { label?: string }) {
   return (
     <View style={styles.centerState}>
       <ActivityIndicator color={colors.primary} size="large" />
-      <Text style={styles.stateText}>{label}</Text>
+      <Text className="font-sans font-semibold text-dashboard-textMuted" style={styles.stateText}>{label}</Text>
     </View>
   );
 }
@@ -147,8 +158,8 @@ export function MessageState({
 }) {
   return (
     <Card style={styles.messageCard}>
-      <Text style={styles.messageTitle}>{title}</Text>
-      <Text style={styles.subtitle}>{message}</Text>
+      <Text className="font-sans text-lg font-extrabold text-dashboard-text" style={styles.messageTitle}>{title}</Text>
+      <Text className="font-sans text-sm leading-[21px] text-dashboard-textMuted" style={styles.subtitle}>{message}</Text>
       {action ? <View style={styles.messageAction}>{action}</View> : null}
     </Card>
   );
@@ -163,6 +174,13 @@ export function StatusPill({
 }) {
   return (
     <View
+      className={[
+        "self-start rounded-full px-[10px] py-[5px]",
+        tone === "success" && "bg-dashboard-successSoft",
+        tone === "warning" && "bg-dashboard-warningSoft",
+        tone === "danger" && "bg-dashboard-dangerSoft",
+        tone === "neutral" && "bg-dashboard-muted",
+      ].filter(Boolean).join(" ")}
       style={[
         styles.pill,
         tone === "success" && styles.pillSuccess,
@@ -171,6 +189,13 @@ export function StatusPill({
       ]}
     >
       <Text
+        className={[
+          "text-[11px] font-extrabold",
+          tone === "success" && "text-dashboard-success",
+          tone === "warning" && "text-dashboard-warning",
+          tone === "danger" && "text-dashboard-danger",
+          tone === "neutral" && "text-dashboard-textMuted",
+        ].filter(Boolean).join(" ")}
         style={[
           styles.pillText,
           tone === "success" && styles.pillTextSuccess,
@@ -194,7 +219,9 @@ export const uiStyles = StyleSheet.create({
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   screen: { flex: 1, backgroundColor: colors.background },
-  scrollContent: { padding: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
+  // The dashboard stylesheet uses 12px horizontal gutters on phones and 16px
+  // vertical rhythm. Keep this as the single source for every scroll screen.
+  scrollContent: { paddingHorizontal: spacing.md, paddingTop: spacing.lg, paddingBottom: spacing.xxl, gap: spacing.lg },
   header: { gap: spacing.xs, marginBottom: spacing.xs },
   headerRow: { flexDirection: "row", alignItems: "center", gap: spacing.md },
   headerLogo: { width: 34, height: 34, borderRadius: 8 },
@@ -207,7 +234,7 @@ const styles = StyleSheet.create({
   darkSubtitle: { color: "#CBD5E1" },
   darkHeaderMenu: { backgroundColor: "#1F2937" },
   card: {
-    borderRadius: radii.sm,
+    borderRadius: 4,
     borderColor: colors.border,
     borderWidth: 1,
     backgroundColor: colors.surface,

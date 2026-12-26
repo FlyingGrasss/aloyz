@@ -17,6 +17,7 @@ function MoreContent() {
   const router = useRouter();
   const { user, signOut } = useAuth();
   const { business } = useBusiness();
+  const canManageSetup = business?.currentMembershipRole === "owner" || user?.role === "admin";
 
   async function exportCustomers() {
     if (!business) return;
@@ -40,7 +41,7 @@ function MoreContent() {
   return (
     <ScrollScreen style={styles.menuScreen}>
       <PageHeader dark title="Tüm özellikler" {...(user?.email ? { subtitle: user.email } : {})} />
-      {dashboardFeatureGroups.map((group) => (
+      {dashboardFeatureGroups.filter((group) => group.label !== "Kurulum" || canManageSetup).map((group) => (
         <View key={group.label} style={styles.group}>
           <Text style={[uiStyles.sectionTitle, styles.groupTitle]}>{group.label}</Text>
           <Card style={[styles.menuCard, styles.darkCard]}>

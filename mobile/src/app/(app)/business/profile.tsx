@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { Save } from "lucide-react-native";
 import { BusinessGate } from "@/components/BusinessGate";
-import { Button, Field, PageHeader, ScrollScreen } from "@/components/ui";
+import { Button, Field, MessageState, PageHeader, ScrollScreen } from "@/components/ui";
 import { useBusiness } from "@/providers/BusinessProvider";
 
 type ProfileForm = {
@@ -41,6 +41,10 @@ function ProfileFormScreen() {
 
   function change(key: keyof ProfileForm, value: string) {
     setForm((current) => ({ ...current, [key]: value }));
+  }
+
+  if (business && business.currentMembershipRole !== "owner") {
+    return <MessageState title="Bu bölüme erişilemiyor" message="İşletme bilgilerini yalnızca işletme sahibi değiştirebilir." />;
   }
 
   async function submit() {
