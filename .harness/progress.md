@@ -13,6 +13,26 @@
 
 ## Session record
 
+### 2026-12-26 - Push alerts for Instagram messages
+- Goal: owners get a phone or browser alert when a customer writes on Instagram.
+- Completed: Web Push from the site (`lib/pushNotifications.ts`, `app/api/push/*`, `public/sw.js`), card on the Instagram setup page, frequency setting in `botSettings.pushQuietMinutes` (default 60), iPhone home-screen steps. The bot saves messages it does not answer, keeps chats across restarts, handles each customer in order and ignores repeat deliveries.
+- Verified: three live runs with a temporary business (since deleted): signed webhook, saved chat, real browser alert, quiet period, AI reply. Commits `3e10bab`, `ac70123`.
+- Known: push services can reject a brand-new device with 410 for a few seconds, so devices under 10 minutes old are never deleted.
+- Open: not tried on a real iPhone. Bot rollback on the home server: `index.js.bak-push` and image tag `before-push`.
+
+### 2026-12-26 ? Move Instagram bot to home server
+- Goal: Instagram auto replies for Multieventorg, Q&A only, no calendar.
+- Completed: recovered the bot from the GCP VM, deployed it on the home server, pointed the Aloyz webhook at it, added signature checks and account subscription on connect.
+- Verified: real DM and auto reply through a test account (since deleted). Multi Event business created, bot off until the owner connects.
+- Added: daily token renewal cron `/api/cron/instagram-tokens` (05:00 UTC). A real renewal is unverified until an account has been connected for 24 hours.
+- Open: Multieventorg accepts the tester invite and connects; check the first renewal in the Vercel logs; confirm DMs from people outside the Meta app get replies.
+
+### 2026-12-14 — Local Salonappy sync
+- Goal: run the owner-triggered Salonappy sync from this machine.
+- Completed: `pnpm install` + `pnpm exec prisma generate` restored missing `node_modules`; `runSalonappySync()` succeeded against the configured database.
+- Result: `currentBookings=368`, `newSessions=150`, `newAppointmentLines=190`, `newlyCanceledSessions=7`, `sourcePackageGroups=24`, `newPackageGroups=22`, `totalPackageSales=3809`, `newCustomers=4`, `updatedPackageGroups=7`.
+- No code changes pushed. Production `/api/booking/list` 403 remains separate.
+
 ### 2026-11-30 — Continue production Salonappy sync failure test
 - Goal: establish whether the deployed owner dashboard sync succeeds after the `package_sale/list` fallback change.
 - Completed:
@@ -135,6 +155,7 @@
 - Vercel deployment `dpl_GsyBtChuZDX3DmfrGdbhzpqwU3Wi` is Building at `https://aloyz-4vzlh1xps-flyinggrasss-projects.vercel.app`; `https://aloyz.co` still resolves to the prior Ready deployment at last inspection. Await build completion/alias update; no owner test yet.
 - Deployment completed: `vercel inspect https://aloyz-4vzlh1xps-flyinggrasss-projects.vercel.app` — Ready; `vercel inspect https://aloyz.co` — alias now points to this Ready deployment. Post-commit verification rerun: `pnpm exec tsc --noEmit` — passed; focused three-file suite — 24 passed; required targeted ESLint — passed. Production migrations are applied. No owner click, live sync, or repeat-sync audit yet.
 - Current action: feature code is pushed/deployed for the owner's requested production test. Keep `in_progress` until the owner clicks once, confirms success and Vercel logs, then repeats and duplicate-audits.
+- Owner smoke test failed: `vercel logs https://aloyz.co --since 20m` shows two POST `/api/admin/salonappy-sync` requests, each logging sanitized Salonappy upstream diagnostic `status: 403`, `contentType: text/html; charset=UTF-8`, `size: 0`, `path: /api/booking/list`, `errorClass: http-error`. This establishes rejection at the Salonappy/API edge, not a dashboard JSON parse or local migration error; exact provider-side cause (token/account/IP policy) remains unknown. No changes made; avoid repeated clicks while upstream access is denied.
 
 ### 2026-11-26 — Harden admin sync against Salonappy rate limits
 - Goal: remove the "Salonappy geçici olarak istekleri sınırlıyor" warning seen after clicking the button.
