@@ -434,6 +434,7 @@ export type BotSettings = {
   instagramConnected?: boolean;
   instagramUsername?: string;
   instagramProfilePicture?: string;
+  pushQuietMinutes?: number;
   whatsappConnected?: boolean;
   active?: boolean;
   hasAccessTill?: string;

@@ -13,6 +13,7 @@ import {
   InstagramBrandIcon,
   getConversationMessages,
 } from "./shared";
+import { PushNotificationsCard } from "./push-notifications";
 
 export function InstagramSetupPage({
   business,
@@ -169,6 +170,7 @@ export function InstagramSetupPage({
             </div>
           </div>
 
+          <div className="space-y-4">
           <div className="rounded border border-slate-200 p-4">
             <div className="text-sm font-semibold text-slate-700">
               Bağlantı durumu
@@ -210,6 +212,12 @@ export function InstagramSetupPage({
               </StatusBanner>
             )}
           </div>
+          <PushNotificationsCard
+            business={business}
+            saving={saving || busy}
+            onUpdateAndSave={onUpdateAndSave}
+          />
+          </div>
         </div>
         <div className="mt-5 rounded border border-slate-200 p-3">
           <ToggleRow
@@ -247,8 +255,13 @@ export function InstagramMessagesPage({
   const instagramContacts = contacts.filter(
     (contact) => contact.channel === "instagram",
   );
+  // A push alert opens this page with the chat it is about.
   const [activeId, setActiveId] = useState<string | null>(
-    instagramContacts[0]?.id || null,
+    () =>
+      (typeof window !== "undefined" &&
+        new URLSearchParams(window.location.search).get("chat")) ||
+      instagramContacts[0]?.id ||
+      null,
   );
   const active =
     instagramContacts.find((contact) => contact.id === activeId) ||

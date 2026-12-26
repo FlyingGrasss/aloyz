@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useSession, signOut } from 'next-auth/react'
+import { removePushFromThisDevice } from '@/lib/pushClient'
 import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
@@ -626,7 +627,7 @@ export default function AdminPage() {
               Yönetici: {session?.user?.email}
             </span>
             <button
-              onClick={() => signOut({ callbackUrl: '/' })}
+              onClick={() => void removePushFromThisDevice().then(() => signOut({ callbackUrl: '/' }))}
               className="shrink-0 rounded-lg border border-neutral-200 bg-white px-3 py-2 text-xs font-bold text-neutral-600 shadow-sm transition-colors hover:text-neutral-900"
             >
               <span className="sr-only">

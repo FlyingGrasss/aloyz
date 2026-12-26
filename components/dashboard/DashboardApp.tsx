@@ -2,6 +2,7 @@
 
 import { useRouter, useSearchParams } from "next/navigation";
 import { signOut, useSession } from "next-auth/react";
+import { removePushFromThisDevice } from "@/lib/pushClient";
 import { Building2, RefreshCw, UserRound } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { hasDashboardAccess } from "@/lib/access";
@@ -896,7 +897,7 @@ export function DashboardApp() {
         description="Aloyz ekibi hesabınızı onayladıktan sonra panel erişiminiz açılacak."
         email={session?.user?.email || ""}
         actionLabel="Çıkış yap"
-        onAction={() => signOut({ callbackUrl: "/" })}
+        onAction={() => void removePushFromThisDevice().then(() => signOut({ callbackUrl: "/" }))}
       />
     );
   }
@@ -910,7 +911,7 @@ export function DashboardApp() {
         userEmail={session?.user?.email || ""}
         onChange={setOwnerRequest}
         onSubmit={submitOwnerRequest}
-        onLogout={() => signOut({ callbackUrl: "/" })}
+        onLogout={() => void removePushFromThisDevice().then(() => signOut({ callbackUrl: "/" }))}
       />
     );
   }
@@ -1120,7 +1121,7 @@ export function DashboardApp() {
         <UtilityModal
           type={modal}
           onClose={() => setModal(null)}
-          onLogout={() => signOut({ callbackUrl: "/" })}
+          onLogout={() => void removePushFromThisDevice().then(() => signOut({ callbackUrl: "/" }))}
         />
       )}
     </div>
@@ -1986,6 +1987,15 @@ const dashboardTranslations: Record<string, string> = {
   Kaynak: "Source",
   "Kapalıyken bot bağlı kanallarda otomatik yanıt vermez.":
     "When disabled, the bot does not automatically reply on connected channels.",
+  "Instagram'dan mesaj geldiğinde bu cihaza bildirim gelir.": "This device is notified when an Instagram message arrives.",
+  "Bildirimleri aç": "Turn on notifications",
+  "Bildirimleri kapat": "Turn off notifications",
+  "Test bildirimi gönder": "Send test notification",
+  "Bildirim sıklığı": "Notification frequency",
+  "Her mesajda": "Every message",
+  "Müşteri başına 15 dakikada bir": "Every 15 minutes per customer",
+  "Müşteri başına saatte bir": "Hourly per customer",
+  "Müşteri başına günde bir": "Daily per customer",
   "Kapalıyken bot gelen mesajlara otomatik yanıt vermez.":
     "When disabled, the bot does not automatically reply to incoming messages.",
   kapalı: "closed",
