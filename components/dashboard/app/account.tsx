@@ -7,7 +7,8 @@ import { Breadcrumb, Business, ViewId } from "./shared";
 import { getAccessTill, hasDashboardAccess } from "@/lib/access";
 
 const MONTHLY_PRICE = 500;
-const PAYMENT_IBAN = "0000";
+const PAYMENT_IBAN = "TR840004600248888000386062";
+const PAYMENT_HOLDER = "Emre BOZKURT";
 
 export function AccountPage({
   view,
@@ -253,6 +254,7 @@ function PaymentInfoModal({
             <div className="mt-1 font-mono text-lg font-semibold">
               {PAYMENT_IBAN}
             </div>
+            <div className="mt-1 text-slate-700">{PAYMENT_HOLDER}</div>
           </div>
           <p>
             Açıklama kısmına hesap e-postanızı yazın:
